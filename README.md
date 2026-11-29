@@ -5,22 +5,22 @@ gratuitement sur **GitHub Pages**. Un seul fichier : `index.html`.
 
 ## Publier sur GitHub Pages (5 min, sans git)
 
-1. Sur github.com → **New repository** → nom `rover-webapp`, **Public**
+1. Sur github.com → **New repository** → nom `Astra-Rover`, **Public**
    (obligatoire pour GitHub Pages gratuit) → Create.
 2. Dans le repo → **Add file → Upload files** → glisser `index.html`
    (ce dossier) → Commit.
 3. **Settings → Pages → Build and deployment** → Source = *Deploy from a branch*,
    branche `main`, dossier `/ (root)` → Save.
 4. Attendre 1–2 min → l'URL apparaît en haut de la page Pages :
-   `https://<ton-user>.github.io/rover-webapp/`
+   `https://Hugo-Pineau.github.io/Astra-Rover/`
 
-Alternative avec la CLI : `gh repo create rover-webapp --public --source=. --push`
+Alternative avec la CLI : `gh repo create Astra-Rover --public --source=. --push`
 (puis Settings → Pages → main / root).
 
 ## Utiliser
 
 1. Téléphone **sur le même WiFi que le rover** (ex. `SFR_3AF8`).
-2. Ouvrir `https://<ton-user>.github.io/rover-webapp/`.
+2. Ouvrir `https://Hugo-Pineau.github.io/Astra-Rover/`.
 3. Renseigner **IP du rover** (`192.168.1.59`) et le **token**
    (`ASTRA-…`, commande `settoken` côté rover) → « Enregistrer & connecter ».
    Les deux sont mémorisés en `localStorage`.

@@ -1,0 +1,18 @@
+# artefacts de build
+build*/**/*.uf2
+build*/**/*.bin
+build*/**/*.elf
+build*/**/*.o
+build*/**/*.map
+build*/
+**/__pycache__/
+*.pyc
+# secrets / clés — JAMAIS de push
+*.pem
+*.key
+*key*.pem
+SK_HEX*
+.env
+secrets*
+ota_dev_key.txt
+*.bak

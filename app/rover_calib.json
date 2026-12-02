@@ -1,0 +1,17 @@
+{
+ "drift_dps": 8.5,
+ "vmax": 1.27,
+ "wmax": 6.9,
+ "rot_dps": {
+  "15": 33.0,
+  "20": 74.0,
+  "25": 113.0,
+  "30": 127.0,
+  "35": 175.0,
+  "40": 210.0
+ },
+ "gyro_heading": true,
+ "vbat_nom": 7.4,
+ "vbat_comp": true,
+ "drift_dps_back": -8.5
+}

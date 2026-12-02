@@ -1,0 +1,1049 @@
+#!/usr/bin/env python3
+# rover_app.py — APPLICATION UNIQUE du rover (Pico W, TCP 4242).
+# Onglets :
+#   Conduite : ZQSD + A/E hold-to-move (clavier ou boutons), vitesse 15..40 %, STOP
+#   Moteurs  : test individuel M1..M4 (mot m1..m4), impulsion duree reglee, presets
+#   Carte    : trajectoire (commandes pose/map/map_reset) tracee sur canvas
+#   Capteurs : imu, dist (ultrason), bat, diag, scan servo, pinscan, i2csc
+#   Console  : envoi libre de commandes + log de tout le trafic
+# Usage : py -3.12 C:\temp\rover_app.py [IP]
+import socket, sys, threading, time, queue
+import tkinter as tk
+from tkinter import ttk
+IP = sys.argv[1] if len(sys.argv) > 1 else '192.168.1.59'
+PORT = 4242
+# move vx vy w : vx=avant, vy>0 = DROITE physique (firmware inverse vy), w=rotation.
+# Touches type jeu video (hold-to-move). Convention carte : x=avant, y=GAUCHE (donc droite = -y).
+DIRS = {'z': (100, 0, 0), 's': (-100, 0, 0), 'q': (0, -100, 0),
+        'd': (0, 100, 0), 'a': (0, 0, -100), 'e': (0, 0, 100)}
+# ---------------------------------------------------------------- reseau
+class Rover:
+    """Connexion TCP + thread lecteur. Partagee par tous les onglets."""
+    def __init__(self, ip, log, port=PORT):
+        self.log = log
+        self.port = port
+        self.s = socket.create_connection((ip, port), timeout=5)
+        self.s.settimeout(0.05)
+        self.buf = b''
+        self.q = queue.Queue()
+        self.alive = True
+        threading.Thread(target=self._reader, daemon=True).start()
+        self.banner = self.line(3)
+    def _reader(self):
+        while self.alive:
+            try:
+                d = self.s.recv(4096)
+                if not d:
+                    self.alive = False; self.q.put(('__closed__', '')); break
+                self.buf += d
+                while b'\n' in self.buf:
+                    l, self.buf = self.buf.split(b'\n', 1)
+                    self.q.put(('line', l.decode(errors='replace').strip()))
+            except socket.timeout:
+                pass
+            except OSError:
+                self.alive = False; self.q.put(('__closed__', '')); break
+    def line(self, t=3.0):
+        end = time.time() + t
+        while time.time() < end:
+            try:
+                k, v = self.q.get(timeout=0.05)
+                if k == 'line':
+                    return v
+                if k == '__closed__':
+                    return None
+            except queue.Empty:
+                pass
+        return None
+    def lines(self, t=3.0):
+        """Toutes les lignes reçues pendant t secondes."""
+        out = []
+        end = time.time() + t
+        while time.time() < end:
+            try:
+                k, v = self.q.get(timeout=0.05)
+                if k == 'line':
+                    out.append(v)
+                elif k == '__closed__':
+                    break
+            except queue.Empty:
+                pass
+        return out
+    def send(self, c):
+        try:
+            self.s.sendall((c + '\n').encode())
+            self.log('>> ' + c)
+            return True
+        except OSError:
+            self.alive = False
+            return False
+    def close(self):
+        self.alive = False
+        try: self.s.close()
+        except Exception: pass
+# ---------------------------------------------------------------- carte PC
+# Toute l'integration de position est faite ICI (PC) a partir des donnees
+# brutes envoyees par le rover : lignes "tl <t_us> c0 c1 c2 c3 ax ay az gx gy gz"
+# (c* = consignes moteurs envoyees, imu en LSB brut ±8g -> 4096 LSB/g).
+import math
+from collections import deque
+MOT_MAX = 3600.0
+VMAX = 1.45   # m/s a PWM plein (mesure live 28/11 : move 20 @ speed 20 -> ~0.058 m/s a 4 %)
+WMAX = 6.9    # rad/s a PWM plein (mesure live 28/11 : w=100 @ speed 30 -> gz ~ -118 dps a 30 %)
+# calibration (rover_calib.json a cote de ce script, genere par calib_straight.py)
+import json, os
+CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rover_calib.json')
+def _load_calib():
+    try:
+        with open(CALIB_PATH) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+_CALIB = _load_calib()
+if 'vmax' in _CALIB: VMAX = float(_CALIB['vmax'])
+if 'wmax' in _CALIB: WMAX = float(_CALIB['wmax'])
+DRIFT_DPS = float(_CALIB.get('drift_dps', 0.0))   # derive gyro (dps) en marche avant
+ROT_DPS = {int(k): float(v) for k, v in _CALIB.get('rot_dps', {}).items()}  # taux rotation mesures
+GZ_SCALE = float(_CALIB.get('gz_scale', 1.0))   # facteur d'echelle gyro (calib 360 reel)
+def rot_rate_dps(speed_pct):
+    """Taux de rotation reel (dps) a w=100 pour un speed donne, par interpolation
+    de la table mesuree (le taux n'est pas lineaire a cause des frottements)."""
+    if not ROT_DPS:
+        return math.degrees((speed_pct / 100.0) * WMAX)
+    ks = sorted(ROT_DPS)
+    if speed_pct <= ks[0]:
+        return ROT_DPS[ks[0]] * speed_pct / ks[0]
+    if speed_pct >= ks[-1]:
+        return ROT_DPS[ks[-1]] * speed_pct / ks[-1]
+    for i in range(len(ks) - 1):
+        if ks[i] <= speed_pct <= ks[i + 1]:
+            f = (speed_pct - ks[i]) / (ks[i + 1] - ks[i])
+            return ROT_DPS[ks[i]] + f * (ROT_DPS[ks[i + 1]] - ROT_DPS[ks[i]])
+    return ROT_DPS[ks[-1]]
+class Mapper:
+    def __init__(self):
+        self.reset()
+    def reset(self):
+        self.x = self.y = self.th = 0.0
+        self.vx = self.vy = 0.0         # vitesse monde estimee (integration accel)
+        self.slip = 1.0
+        self.traj = deque(maxlen=512)   # ring buffer de points (x, y)
+        self._last_t = None
+        self._gz_bias = None            # biais gyro calibre au repos (LSB)
+        self._gz_bias = None            # biais gyro calibre au repos (LSB)
+        self._gz_samples = []
+        self._prev_vcmd = 0.0
+        self._stall_t = 0.0
+        self._was_stopped = True
+    def feed_line(self, l, speed_pct=None):
+        """Parse une ligne 'tl ...' et integre la pose. Retourne True si ok."""
+        p = l.split()
+        if len(p) != 12 or p[0] != 'tl':
+            return False
+        try:
+            t_us = int(p[1])
+            c = [int(p[2 + i]) for i in range(4)]
+            imu = None if p[6] == '-' else [int(p[6 + i]) for i in range(6)]
+        except ValueError:
+            return False
+        self.feed(t_us, c, imu, speed_pct)
+        return True
+    def feed(self, t_us, c, imu, speed_pct=None):
+        if self._last_t is None:
+            self._last_t = t_us
+            if not self.traj:
+                self.traj.append((self.x, self.y))
+            return
+        dt = (t_us - self._last_t) / 1e6
+        self._last_t = t_us
+        if dt < 0:
+            dt += 2 ** 32 / 1e6      # wrap du compteur 32 bits (time_us_32)
+        if dt <= 0:
+            return
+        dt = min(dt, 1.0)             # on clamppe au lieu de jeter l'echantillon
+        # cinematique inverse (base Yahboom, negatif = avant) -- fallback + consigne totale
+        vx = -(c[0] + c[1] + c[2] + c[3]) / 4.0
+        vy = (-c[0] + c[1] + c[2] - c[3]) / 4.0   # vy_ch = -vy_cmd
+        w  = (-c[0] - c[1] + c[2] + c[3]) / 4.0
+        vcmd = abs(vx / MOT_MAX * VMAX) + abs(vy / MOT_MAX * VMAX)
+        cmd_all = vcmd + abs(w / MOT_MAX * WMAX)   # toute consigne (translation + rotation)
+        om = w / MOT_MAX * WMAX
+        # --- cap : rotation commandee, taux reel dependant du speed (table rot_dps) ---
+        # w>0 = virage a DROITE = horaire = th diminue (convention CCW+)
+        if speed_pct:
+            # w_cmd = w_ch / (36 * speed/100) ; om = rot_rate_dps(speed) * w_cmd/100
+            w_cmd = w * 100.0 / (36.0 * speed_pct) if speed_pct > 0 else 0.0
+            om = math.radians(rot_rate_dps(speed_pct)) * w_cmd / 100.0
+        self.th -= om * dt
+        # --- distance : consigne moteur (distance theorique commandee) x VMAX ---
+        V_DEAD = 0.03   # m/s : deadband moteur (en dessous, le rover ne bouge pas)
+        stopped = cmd_all < 0.05
+        v = vx / MOT_MAX * VMAX * self.slip
+        u = vy / MOT_MAX * VMAX * self.slip
+        if stopped:
+            v = u = 0.0                      # ZUPT : a l'arret, aucune distance
+            self._was_stopped = True
+        else:
+            if abs(v) < V_DEAD: v = 0.0      # deadband moteur
+            if abs(u) < V_DEAD: u = 0.0
+        self.x += (v * math.cos(self.th) - u * math.sin(self.th)) * dt
+        self.y += (v * math.sin(self.th) + u * math.cos(self.th)) * dt
+        # --- amortissement patinage / blocage ---
+        if imu is not None:
+            ax = imu[0] / 4096.0 * 9.81
+            ay = imu[1] / 4096.0 * 9.81
+            amag = math.hypot(ax, ay)
+            if stopped:
+                self.slip = 1.0
+                self._stall_t = 0.0
+            else:
+                accel_cmd = abs(vcmd - self._prev_vcmd) / dt if dt > 0 else 0.0
+                if self._was_stopped and cmd_all > 0.3 and amag < 0.3:
+                    # demarrage depuis l'arret, consigne forte, IMU ne bouge pas :
+                    # 0.3 = patinage, 0.0 si ca persiste > 0.5 s = bloque contre un mur
+                    self._stall_t += dt
+                    self.slip = 0.0 if self._stall_t > 0.5 else 0.3
+                elif accel_cmd > 0.3 and amag < 0.6:
+                    self.slip = 0.3          # patinage au demarrage
+                    self._stall_t = 0.0
+                else:
+                    self.slip = 1.0           # croisiere normale
+                    self._stall_t = 0.0
+                if amag > 0.3:
+                    self._was_stopped = False
+        else:
+            self.slip = 1.0
+        self._prev_vcmd = vcmd
+        # enregistre un point tous les 2 cm
+        if not self.traj or math.hypot(self.x - self.traj[-1][0], self.y - self.traj[-1][1]) > 0.02:
+            self.traj.append((self.x, self.y))
+    def pose_line(self):
+        return 'pose x=%.3f y=%.3f th=%.3f slip=%.2f (calcule PC)' % (self.x, self.y, self.th, self.slip)
+# ---------------------------------------------------------------- carte manuelle
+MAP_SIZE = 10.0          # carte fixe 10 m x 10 m, origine au centre : x,y in [-5, 5]
+STOP_D = 0.25            # m : mur/obstacle a moins de 25 cm -> translation bloquee
+SLOW_D = 0.60            # m : entre 25 et 60 cm -> ralentissement lineaire
+def _dist_point_seg(px, py, a, b):
+    ax, ay = a; bx, by = b
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    if L2 == 0:
+        return math.hypot(px - ax, py - ay), ax, ay
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / L2))
+    qx, qy = ax + t * dx, ay + t * dy
+    return math.hypot(px - qx, py - qy), qx, qy
+class MapModel:
+    """Murs (segments) + obstacles (cercles) ajoutes manuellement sur la carte."""
+    def __init__(self):
+        self.walls = []        # [((x1,y1),(x2,y2))]
+        self.obstacles = []    # [(x, y, r)]
+    def add_wall(self, p1, p2):
+        self.walls.append((p1, p2))
+    def add_obstacle(self, x, y, r=0.10):
+        self.obstacles.append((x, y, r))
+    def clear(self):
+        self.walls.clear(); self.obstacles.clear()
+    def elements(self):
+        return bool(self.walls or self.obstacles)
+    def nearest(self, x, y):
+        """(distance, ex, ey) vers l'element le plus proche, ou (None,None,None)."""
+        best = None
+        for a, b in self.walls:
+            d, qx, qy = _dist_point_seg(x, y, a, b)
+            if best is None or d < best[0]:
+                best = (d, qx, qy)
+        for ox, oy, r in self.obstacles:
+            d = max(0.0, math.hypot(x - ox, y - oy) - r)
+            if best is None or d < best[0]:
+                best = (d, ox, oy)
+        return best if best else (None, None, None)
+    def remove_near(self, x, y, tol=0.15):
+        for i, (a, b) in enumerate(self.walls):
+            d, _, _ = _dist_point_seg(x, y, a, b)
+            if d < tol:
+                del self.walls[i]; return True
+        for i, (ox, oy, r) in enumerate(self.obstacles):
+            if math.hypot(x - ox, y - oy) < tol + r:
+                del self.obstacles[i]; return True
+        return False
+def collect_scan(r, t=30.0):
+    """Lance scan_start, collecte 'pt angle cm' jusqu'a scan_end."""
+    r.send('scan_start')
+    pts = []
+    end = time.time() + t
+    while time.time() < end:
+        l = r.line(0.5)
+        if l is None:
+            continue
+        if l == 'scan_end':
+            break
+        if l.startswith('pt '):
+            try:
+                _, a, d = l.split()
+                pts.append((float(a), float(d)))
+            except ValueError:
+                pass
+    return pts
+# ---------------------------------------------------------------- detecteur de choc
+G_ACC = 9.81
+LSB_ACC = 4096.0     # ±8g
+LSB_GYR = 131.0      # ±250 dps
+DT_TL = 0.05         # trame tl toutes les 50 ms
+class CollisionDetector:
+    """Detection de collision par l'accelerometre/gyro (voir diagnostic Actif 3/4) :
+    mediane-3 + EMA, biais calibres au repos, gravite estimee (EMA lente),
+    features amag / jerk / dot(unitaire) / |gz|, seuils adaptatifs a la consigne,
+    confirmation 2 trames dans 3, masque 0.5 s apres changement de consigne,
+    periode refractaire 2 s."""
+    def __init__(self):
+        self.bias_a = [0.0, 0.0, 0.0]
+        self.bias_g = [0.0, 0.0, 0.0]
+        self.calibrated = False
+        self.g_est = [0.0, 0.0, LSB_ACC]   # vecteur gravite estime (LSB)
+        self.med = [deque(maxlen=3) for _ in range(3)]
+        self.a_f = [0.0, 0.0, 0.0]         # EMA accel (LSB)
+        self.g_f = [0.0, 0.0, 0.0]         # EMA gyro (LSB)
+        self._prev_alin = None
+        self.hist = deque(maxlen=3)
+        self.last_move = (0.0, 0.0, 0.0)
+        self.mask_until = 0.0
+        self.cooldown_until = 0.0
+        self._cal_frames = []
+    def calibrate_step(self, a, g):
+        """Accumule des trames au repos (consigne nulle) pour calibrer les biais."""
+        if self.calibrated:
+            return
+        self._cal_frames.append((a, g))
+        if len(self._cal_frames) >= 40:   # ~2 s a 20 Hz
+            n = len(self._cal_frames)
+            ma = [sum(f[0][i] for f in self._cal_frames) / n for i in range(3)]
+            mg = [sum(f[1][i] for f in self._cal_frames) / n for i in range(3)]
+            axg = max(range(3), key=lambda i: abs(ma[i]))
+            self.bias_a = ma[:]
+            self.bias_a[axg] -= (LSB_ACC if ma[axg] > 0 else -LSB_ACC)
+            self.bias_g = mg[:]
+            self.g_est = [ma[i] - self.bias_a[i] for i in range(3)]
+            # initialise les filtres avec les moyennes calibrees (sinon la gravite
+            # apparait comme un faux choc pendant la convergence de l'EMA)
+            self.a_f = ma[:]
+            self.g_f = mg[:]
+            for i in range(3):
+                self.med[i].clear()
+                for _ in range(3):
+                    self.med[i].append(ma[i] - self.bias_a[i])
+            self._prev_alin = [0.0, 0.0, 0.0]
+            self.calibrated = True
+    def on_move(self, vx, vy, w, now):
+        prev = self.last_move
+        self.last_move = (vx, vy, w)
+        # masque 0.5 s apres tout changement de consigne > 10 %
+        if math.dist((vx, vy, w), prev) > 0.10 * max(1.0, abs(vx), abs(vy), abs(w)):
+            self.mask_until = now + 0.5
+    def check(self, t_us, c, ax, ay, az, gx, gy, gz):
+        """Retourne True si collision confirmee. c = consignes moteurs (4)."""
+        now = t_us / 1e6
+        a = [ax, ay, az]
+        g = [gx, gy, gz]
+        if not self.calibrated:
+            if not any(self.last_move):
+                self.calibrate_step(a, g)
+            return False
+        a = [a[i] - self.bias_a[i] for i in range(3)]
+        g = [g[i] - self.bias_g[i] for i in range(3)]
+        a_med = [0.0, 0.0, 0.0]
+        for i in range(3):
+            self.g_est[i] += 0.02 * (a[i] + self.bias_a[i] - self.g_est[i])  # EMA lente sur a brut
+            self.med[i].append(a[i])
+            a_med[i] = sorted(self.med[i])[len(self.med[i]) // 2]   # mediane 3
+            self.a_f[i] += 0.25 * (a_med[i] - self.a_f[i])         # EMA alpha=0.25
+            self.g_f[i] += 0.25 * (g[i] - self.g_f[i])
+        # amag/jerk sur le signal MEDIAN (peu lisse, garde le front du choc) ;
+        # a_lin (EMA) sert uniquement au dot
+        a_lin_med = [a_med[i] - (self.g_est[i] - self.bias_a[i]) for i in range(3)]
+        amag = math.sqrt(sum(x * x for x in a_lin_med)) / LSB_ACC * G_ACC   # m/s^2
+        a_lin = [self.a_f[i] - (self.g_est[i] - self.bias_a[i]) for i in range(3)]
+        gz_abs = abs(self.g_f[2]) / LSB_GYR                            # dps
+        if self._prev_alin is not None:
+            jerk = math.sqrt(sum(((a_lin_med[i] - self._prev_alin[i]) / LSB_ACC * G_ACC) ** 2
+                                 for i in range(3))) / DT_TL            # m/s^3
+        else:
+            jerk = 0.0
+        self._prev_alin = a_lin_med
+        # consigne normalisee unitaire (repere corps) pour le dot
+        vx, vy, w = self.last_move
+        vnorm = math.hypot(vx, vy)
+        dot = 0.0
+        if vnorm > 1e-6:
+            dot = ((a_lin[0] * vx + a_lin[1] * vy) / LSB_ACC * G_ACC) / vnorm  # m/s^2
+        # seuils adaptatifs a la consigne
+        cmean = sum(abs(x) for x in c) / 4.0
+        A_TH = 5.0 + 0.004 * cmean          # m/s^2
+        J_TH, D_TH, G_TH = 25.0, -3.0, 50.0
+        trigger = ((jerk > J_TH and amag > A_TH)
+                   or (dot < D_TH and amag > A_TH)
+                   or (gz_abs > G_TH and amag > 0.5 * A_TH))
+        self.hist.append(trigger)
+        confirmed = sum(self.hist) >= 2
+        if now < self.cooldown_until or now < self.mask_until:
+            return False
+        if confirmed:
+            self.cooldown_until = now + 2.0
+            self.hist.clear()
+            return True
+        return False
+# ---------------------------------------------------------------- appli
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title('Rover App — Pico W (conduite / moteurs / carte / capteurs / console)')
+        root.geometry('760x640')
+        self.r = None
+        self.pressed = set()
+        self.pulse_timer = None
+        self.mapper = Mapper()   # carte calculee cote PC depuis les "tl"
+        self.last_move = (0, 0, 0)   # derniere consigne envoyee (recul collision)
+        self._avoiding = False       # recul anti-collision en cours
+        self.det = CollisionDetector()
+        self.path = []            # waypoints [(x, y)] en metres (monde)
+        self.path_idx = 0
+        self.path_active = False
+        self._gyro_th = 0.0          # cap gyro integre (arret des pivots, court terme)
+        self._last_tl_t = None
+        self._move_since = 0.0       # debut du mouvement courant (anti-faux-positif)
+        self.map_model = MapModel()   # murs/obstacles manuels (securite cote PC)
+        self.tool = 'view'            # outil carte : view | wall | obstacle | erase
+        self.wall_start = None        # 1er clic d'un mur en cours
+        self.map_size = 10.0          # taille de la carte en metres (2..20)
+        # ---- barre de connexion partagee
+        top = ttk.Frame(root); top.pack(pady=6, fill='x')
+        ttk.Label(top, text='IP:').pack(side='left')
+        self.ip_var = tk.StringVar(value=IP)
+        ttk.Entry(top, textvariable=self.ip_var, width=15).pack(side='left', padx=4)
+        ttk.Button(top, text='Connecter', command=self.connect).pack(side='left', padx=4)
+        ttk.Button(top, text='Deconnecter', command=self.disconnect).pack(side='left', padx=4)
+        self.conn_lbl = ttk.Label(top, text='deconnecte', foreground='red')
+        self.conn_lbl.pack(side='left', padx=8)
+        self.bat_lbl = ttk.Label(top, text='bat: -')
+        self.bat_lbl.pack(side='left', padx=12)
+        self.nb = ttk.Notebook(root)
+        self.nb.pack(fill='both', expand=True, padx=6, pady=6)
+        self.tab_drive = ttk.Frame(self.nb)
+        self.tab_mot = ttk.Frame(self.nb)
+        self.tab_map = ttk.Frame(self.nb)
+        self.tab_sens = ttk.Frame(self.nb)
+        self.tab_cli = ttk.Frame(self.nb)
+        self.nb.add(self.tab_drive, text='Conduite')
+        self.nb.add(self.tab_mot, text='Moteurs')
+        self.nb.add(self.tab_map, text='Carte')
+        self.nb.add(self.tab_sens, text='Capteurs')
+        self.nb.add(self.tab_cli, text='Console')
+        self.build_drive()
+        self.build_motors()
+        self.build_map()
+        self.build_sensors()
+        self.build_console()
+        root.bind('<KeyPress>', self.on_key_press)
+        root.bind('<KeyRelease>', self.on_key_release)
+        root.protocol('WM_DELETE_WINDOW', self.quit)
+        self.poll()
+    # ---- log commun (onglet Console)
+    def log(self, m):
+        if hasattr(self, 'log_txt'):
+            self.log_txt.configure(state='normal')
+            self.log_txt.insert('end', '[%s] %s\n' % (time.strftime('%H:%M:%S'), m))
+            self.log_txt.see('end')
+            self.log_txt.configure(state='disabled')
+    def send(self, c):
+        if self.r and self.r.alive:
+            return self.r.send(c)
+        self.log('>> ' + c + '  (non connecte)')
+        return False
+    def connect(self):
+        if self.r:
+            return
+        try:
+            self.r = Rover(self.ip_var.get().strip(), self.log)
+        except Exception as e:
+            self.log('ERREUR connexion: %s' % e)
+            return
+        self.conn_lbl.configure(text='connecte (%r)' % self.r.banner, foreground='green')
+        self.send('speed %d' % self.speed_var.get())
+        self.send('telemetry 1')     # demarre le flux de donnees brutes pour la carte
+        self.root.after(300, self.poll_status)
+    def disconnect(self):
+        if self.r:
+            self.r.send('stop')
+            self.r.send('telemetry 0')
+            self.r.close()
+            self.r = None
+        self.conn_lbl.configure(text='deconnecte', foreground='red')
+    def poll_status(self):
+        if self.r and self.r.alive:
+            self.send('bat')
+        self.root.after(2500, self.poll_status)
+    def check_collision(self, l):
+        """Alimente le CollisionDetector ; si choc confirme -> recul inverse 0.5 s."""
+        if self._avoiding:
+            return
+        p = l.split()
+        try:
+            t_us = int(p[1])
+            c = [int(p[2 + i]) for i in range(4)]
+            imu = [int(p[6 + i]) for i in range(6)]
+        except (ValueError, IndexError):
+            return
+        if self.det.check(t_us, c, imu[0], imu[1], imu[2], imu[3], imu[4], imu[5]):
+            vx, vy, w = self.last_move
+            self._avoiding = True
+            self.log('COLLISION confirmee -> consigne inversee 0.5 s')
+            self.send('move %d %d %d' % (-vx, -vy, -w))
+            if hasattr(self, 'dir_lbl'):
+                self.dir_lbl.configure(text='dir: COLLISION -> recul 0.5 s')
+            def fin():
+                self.send('stop')
+                self._avoiding = False
+                self.log('recul anti-collision termine')
+            self.root.after(500, fin)
+    # ================================================== onglet CONDUITE
+    def build_drive(self):
+        t = self.tab_drive
+        sp = ttk.Frame(t); sp.pack(pady=6)
+        ttk.Label(sp, text='Vitesse:').pack(side='left')
+        self.speed_var = tk.IntVar(value=25)
+        ttk.Scale(sp, from_=15, to=40, orient='horizontal', length=220,
+                  command=self.on_speed).pack(side='left', padx=6)
+        self.speed_lbl = ttk.Label(sp, text='25 %')
+        self.speed_lbl.pack(side='left')
+        ttk.Button(sp, text='Appliquer', command=lambda: self.send('speed %d' % self.speed_var.get())).pack(side='left', padx=8)
+        pad = ttk.Frame(t); pad.pack(pady=10)
+        self.btn = {}
+        def mk(row, col, label, key):
+            b = ttk.Button(pad, text=label, width=9)
+            b.grid(row=row, column=col, padx=4, pady=4)
+            b.bind('<ButtonPress-1>', lambda e, k=key: self.key_down(k))
+            b.bind('<ButtonRelease-1>', lambda e, k=key: self.key_up(k))
+            self.btn[key] = b
+        mk(0, 1, 'Z\navancer', 'z')
+        mk(1, 0, 'Q\ngauche', 'q')
+        mk(1, 1, 'STOP', ' ')
+        mk(1, 2, 'D\ndroite', 'd')
+        mk(2, 1, 'S\nreculer', 's')
+        mk(0, 0, 'A\nrot G', 'a')
+        mk(0, 2, 'E\nrot D', 'e')
+        self.btn[' '].bind('<ButtonPress-1>', lambda e: self.full_stop())
+        ttk.Label(t, text='ZQSD = deplacer | A/E = rotation | ESPACE = stop. '
+                          'Maintenir la touche = le rover avance, relacher = stop immediat.').pack()
+        self.dir_lbl = ttk.Label(t, text='dir: -', font=('TkDefaultFont', 10, 'bold'))
+        self.dir_lbl.pack(pady=4)
+        piv = ttk.Frame(t); piv.pack(pady=4)
+        ttk.Button(piv, text='⟲ 90°', command=lambda: self.pivot(-90)).pack(side='left', padx=6)
+        ttk.Button(piv, text='⟳ 90°', command=lambda: self.pivot(90)).pack(side='left', padx=6)
+    def pivot(self, deg):
+        """Rotation one-shot de deg degres, boucle fermee sur le gyro (mapper.th)."""
+        rate = rot_rate_dps(self.speed_var.get())     # dps reel a w=100 (estimation)
+        if rate <= 0:
+            return
+        dt = abs(deg) / rate
+        w = 100 if deg > 0 else -100
+        self.pressed.clear()
+        self._pivot_th0 = self._gyro_th
+        self._pivot_target = self._gyro_th - math.radians(deg)  # w>0 -> th diminue
+        self.send_move(0, 0, w)
+        self.dir_lbl.configure(text='dir: pivot %d°...' % deg)
+        if self.pulse_timer:
+            self.root.after_cancel(self.pulse_timer)
+        self.pulse_timer = self.root.after(int(max(0.2, dt) * 2500), self.stop_mot)  # securite
+        self.root.after(100, self._pivot_check)
+    def _pivot_check(self):
+        if not hasattr(self, '_pivot_target') or self._pivot_target is None:
+            return
+        th = self._gyro_th
+        tgt, th0 = self._pivot_target, self._pivot_th0
+        # anticipation de la deceleration apres le stop (~0.27 s de rampe)
+        rate = rot_rate_dps(self.speed_var.get())          # dps
+        anti = math.radians(rate * 0.27)                   # angle de coulee prevue
+        tgt_eff = tgt + (anti if tgt < th0 else -anti)
+        done = (th <= tgt_eff) if tgt < th0 else (th >= tgt_eff)
+        if done:
+            self.send('stop')
+            self._pivot_target = None
+            self.dir_lbl.configure(text='dir: pivot %.1f° OK' % math.degrees(th - th0))
+            self.log('pivot termine: %+.1f deg (gyro)' % math.degrees(th - th0))
+            return
+        self.root.after(100, self._pivot_check)
+    def on_speed(self, v):
+        self.speed_var.set(int(float(v)))
+        self.speed_lbl.configure(text='%d %%' % self.speed_var.get())
+    def compute_move(self):
+        vx = vy = w = 0
+        for k in self.pressed:
+            if k in DIRS:
+                a, b, c = DIRS[k]
+                vx += a; vy += b; w += c
+        return max(-100, min(100, vx)), max(-100, min(100, vy)), max(-100, min(100, w))
+    def gate_move(self, vx, vy, w):
+        """Barriere carte manuelle : si le rover approche d'un mur/obstacle,
+        on ralentit (25..60 cm) puis on bloque la translation (< 25 cm)."""
+        m = self.mapper
+        if vx == 0 and vy == 0 or not self.map_model.elements():
+            return vx, vy, w, None
+        th = m.th
+        # vy>0 = droite physique = -y monde ; vecteur vitesse monde :
+        vwx = vx * math.cos(th) + vy * math.sin(th)
+        vwy = vx * math.sin(th) - vy * math.cos(th)
+        d, ex, ey = self.map_model.nearest(m.x, m.y)
+        if d is None:
+            return vx, vy, w, None
+        # approche-t-on l'element le plus proche ?
+        if (vwx * (ex - m.x) + vwy * (ey - m.y)) <= 0:
+            return vx, vy, w, None
+        if d < STOP_D:
+            return 0, 0, w, 'STOP mur/obstacle a %.2f m' % d
+        if d < SLOW_D:
+            f = (d - STOP_D) / (SLOW_D - STOP_D)
+            return int(vx * f), int(vy * f), w, 'ralenti (%.2f m)' % d
+        return vx, vy, w, None
+    def send_move(self, vx, vy, w):
+        # compensation de derive : en ligne droite avant, on ajoute une rotation
+        # qui annule la derive gyro mesuree (calibration rover_calib.json)
+        if vx > 0 and vy == 0 and w == 0 and DRIFT_DPS != 0:
+            om = (self.speed_var.get() / 100.0) * WMAX      # rad/s pour w=100
+            # w>0 -> th diminue (gyro negatif) : pour annuler une derive +dps (th qui
+            # augmente), il faut w POSITIF
+            if om > 0:
+                w = w + int(round(math.radians(DRIFT_DPS) / om * 100))
+                w = max(-100, min(100, w))
+        gvx, gvy, gw, why = self.gate_move(vx, vy, w)
+        self.det.on_move(gvx, gvy, gw, time.time())
+        self.last_move = (gvx, gvy, gw)
+        if why:
+            self.log('CARTE: %s -> move gated (%d,%d,%d)' % (why, gvx, gvy, gw))
+        if gvx == 0 and gvy == 0 and (vx != 0 or vy != 0):
+            self.send('stop')
+            self.dir_lbl.configure(text='dir: BLOQUE par la carte (%s)' % why)
+        else:
+            self.send('move %d %d %d' % (gvx, gvy, gw))
+            self.dir_lbl.configure(text='dir: (%d,%d,%d) %s' % (gvx, gvy, gw, why or ''))
+    def key_down(self, k):
+        k = k.lower()
+        if k in DIRS:
+            self.pressed.add(k)
+            vx, vy, w = self.compute_move()
+            self.send_move(vx, vy, w)
+        elif k == ' ':
+            self.full_stop()
+    def key_up(self, k):
+        k = k.lower()
+        if k in DIRS:
+            self.pressed.discard(k)
+            if self.pressed:
+                vx, vy, w = self.compute_move()
+                self.send_move(vx, vy, w)
+            else:
+                self.send('stop')
+                self.dir_lbl.configure(text='dir: -')
+    def on_key_press(self, e):
+        self.key_down(e.char)
+    def on_key_release(self, e):
+        self.key_up(e.char)
+    def full_stop(self):
+        self.pressed.clear()
+        self.send('stop')
+        self.dir_lbl.configure(text='dir: STOP')
+    # ================================================== onglet MOTEURS
+    def build_motors(self):
+        t = self.tab_mot
+        ctrl = ttk.Frame(t); ctrl.pack(pady=4)
+        ttk.Label(ctrl, text='Puissance:').pack(side='left')
+        self.pow_var = tk.IntVar(value=300)
+        ttk.Scale(ctrl, from_=-3600, to=3600, orient='horizontal', length=220,
+                  command=lambda v: self.pow_var.set(int(float(v)))).pack(side='left', padx=6)
+        self.pow_lbl = ttk.Label(ctrl, text='300')
+        self.pow_lbl.pack(side='left')
+        ttk.Label(ctrl, text='  Duree impulsion (s):').pack(side='left')
+        self.dur_var = tk.DoubleVar(value=0.6)
+        ttk.Scale(ctrl, from_=0.1, to=2.0, orient='horizontal', length=110,
+                  command=lambda v: self.dur_var.set(round(float(v), 1))).pack(side='left', padx=4)
+        self.dur_lbl = ttk.Label(ctrl, text='0.6')
+        self.dur_lbl.pack(side='left')
+        self.ch_vars = [tk.IntVar(value=0) for _ in range(4)]
+        ch = ttk.Frame(t); ch.pack(pady=6)
+        for i in range(4):
+            f = ttk.LabelFrame(ch, text='M%d' % (i + 1))
+            f.grid(row=0, column=i, padx=6)
+            ttk.Scale(f, from_=-3600, to=3600, orient='vertical', length=140,
+                      command=lambda v, i=i: self.ch_vars[i].set(int(float(v)))).pack()
+            ttk.Label(f, textvariable=self.ch_vars[i]).pack()
+            bf = ttk.Frame(f); bf.pack()
+            ttk.Button(bf, text='+', width=3, command=lambda i=i: self.ch_vars[i].set(abs(self.ch_vars[i].get()) or 300)).pack(side='left')
+            ttk.Button(bf, text='-', width=3, command=lambda i=i: self.ch_vars[i].set(-abs(self.ch_vars[i].get()) or -300)).pack(side='left')
+            ttk.Button(bf, text='0', width=3, command=lambda i=i: self.ch_vars[i].set(0)).pack(side='left')
+        act = ttk.Frame(t); act.pack(pady=6)
+        ttk.Button(act, text='ENVOYER (impulsion)', command=self.pulse).pack(side='left', padx=4)
+        ttk.Button(act, text='STOP', command=self.stop_mot).pack(side='left', padx=4)
+        ttk.Button(act, text='Tout a 0', command=lambda: [v.set(0) for v in self.ch_vars]).pack(side='left', padx=4)
+        pre = ttk.Frame(t); pre.pack(pady=4)
+        for label, mv in [('Avancer', (100, 0, 0)), ('Reculer', (-100, 0, 0)),
+                          ('Droite', (0, 100, 0)), ('Gauche', (0, -100, 0)),
+                          ('Rot. droite', (0, 0, 100)), ('Rot. gauche', (0, 0, -100))]:
+            ttk.Button(pre, text=label, command=lambda m=mv: self.preset_move(m)).pack(side='left', padx=3)
+        ttk.Label(t, text='Securite : chaque essai = impulsion de la duree reglee puis stop auto (dead-man firmware 3 s).').pack()
+    def pulse(self):
+        v = [x.get() for x in self.ch_vars]
+        self.send('mot %d %d %d %d' % tuple(v))
+        d = max(0.1, self.dur_var.get())
+        if self.pulse_timer:
+            self.root.after_cancel(self.pulse_timer)
+        self.pulse_timer = self.root.after(int(d * 1000), self.stop_mot)
+    def stop_mot(self):
+        self.send('stop')
+    def preset_move(self, mv):
+        vx, vy, w = mv
+        p = max(1, abs(self.pow_var.get())) // 36 or 1
+        self.send_move(vx * p // 100 or vx, vy * p // 100 or vy, w * p // 100 or w)
+        d = max(0.1, self.dur_var.get())
+        if self.pulse_timer:
+            self.root.after_cancel(self.pulse_timer)
+        self.pulse_timer = self.root.after(int(d * 1000), self.stop_mot)
+    # ================================================== onglet CARTE (10 m x 10 m fixe)
+    def build_map(self):
+        t = self.tab_map
+        bar = ttk.Frame(t); bar.pack(pady=4)
+        ttk.Button(bar, text='Rafraichir', command=self.refresh_map).pack(side='left', padx=3)
+        ttk.Button(bar, text='Reset trajectoire', command=self.reset_map).pack(side='left', padx=3)
+        ttk.Button(bar, text='Effacer murs/obstacles', command=self.clear_map_model).pack(side='left', padx=3)
+        ttk.Button(bar, text='Exporter trajectoire', command=self.export_traj).pack(side='left', padx=3)
+        ttk.Button(bar, text='Effacer chemin', command=self.clear_path).pack(side='left', padx=3)
+        self.path_btn = ttk.Button(bar, text='Suivre chemin', command=self.toggle_path)
+        self.path_btn.pack(side='left', padx=3)
+        self.map_auto = tk.BooleanVar(value=True)
+        ttk.Checkbutton(bar, text='auto 1 s', variable=self.map_auto).pack(side='left', padx=6)
+        ttk.Label(bar, text='  Taille carte (m):').pack(side='left', padx=(10, 2))
+        self.size_var = tk.DoubleVar(value=self.map_size)
+        sp = ttk.Spinbox(bar, from_=2, to=20, increment=1, width=4, textvariable=self.size_var,
+                         command=self.on_map_size)
+        sp.pack(side='left')
+        sp.bind('<Return>', lambda e: self.on_map_size())
+        sp.bind('<FocusOut>', lambda e: self.on_map_size())
+        tools = ttk.Frame(t); tools.pack(pady=2)
+        ttk.Label(tools, text='Outil:').pack(side='left')
+        self.tool_var = tk.StringVar(value='view')
+        for label, tool in [('Voir', 'view'), ('Mur (2 clics)', 'wall'),
+                            ('Obstacle (clic)', 'obstacle'), ('Supprimer (clic)', 'erase'),
+                            ('Chemin (clics)', 'path')]:
+            ttk.Radiobutton(tools, text=label, variable=self.tool_var, value=tool,
+                            command=lambda tt=tool: setattr(self, 'tool', tt)).pack(side='left', padx=4)
+        self.pose_lbl = ttk.Label(t, text='pose: -')
+        self.pose_lbl.pack(pady=2)
+        self.CW = self.CH = 620          # canvas carre
+        self.canvas = tk.Canvas(t, width=self.CW, height=self.CH, bg='white')
+        self.canvas.pack(pady=4)
+        self.canvas.bind('<Button-1>', self.on_map_click)
+        self.root.after(1000, self.refresh_map)
+    def on_map_size(self):
+        try:
+            self.map_size = max(2.0, min(20.0, float(self.size_var.get())))
+        except ValueError:
+            self.map_size = 10.0
+        self.size_var.set(self.map_size)
+        self.draw_map()
+    # conversion monde (m, origine centre, [-map_size/2, map_size/2]) <-> canvas
+    def w2c_x(self, x): return 10 + (x + self.map_size / 2) / self.map_size * (self.CW - 20)
+    def w2c_y(self, y): return self.CH - 10 - (y + self.map_size / 2) / self.map_size * (self.CH - 20)
+    def c2w(self, cx, cy):
+        h = self.map_size / 2
+        x = (cx - 10) / (self.CW - 20) * self.map_size - h
+        y = (self.CH - 10 - cy) / (self.CH - 20) * self.map_size - h
+        return (max(-h, min(h, x)), max(-h, min(h, y)))
+    def clear_path(self):
+        self.path = []
+        self.path_active = False
+        self.path_idx = 0
+        self.path_btn.configure(text='Suivre chemin')
+        self.log('chemin efface')
+        self.refresh_map()
+    def toggle_path(self):
+        if self.path_active:
+            self.path_active = False
+            self.path_btn.configure(text='Suivre chemin')
+            self.send('stop')
+            self.log('suivi du chemin ARRETE')
+            return
+        if not self.path or not (self.r and self.r.alive):
+            self.log('chemin vide ou non connecte')
+            return
+        self.path_active = True
+        self.path_idx = 0
+        self.path_btn.configure(text='Stop chemin')
+        self.log('suivi du chemin: %d waypoints' % len(self.path))
+        self.root.after(100, self.follow_tick)
+    def follow_tick(self):
+        """Go-to-goal a 10 Hz : cap vers le waypoint courant, avance si aligne."""
+        if not self.path_active:
+            return
+        if not (self.r and self.r.alive):
+            self.path_active = False
+            self.path_btn.configure(text='Suivre chemin')
+            return
+        m = self.mapper
+        if self.path_idx >= len(self.path):
+            self.send('stop')
+            self.path_active = False
+            self.path_btn.configure(text='Suivre chemin')
+            self.log('chemin TERMINE (pose %s)' % m.pose_line())
+            return
+        tx, ty = self.path[self.path_idx]
+        dx, dy = tx - m.x, ty - m.y
+        dist = math.hypot(dx, dy)
+        if dist < 0.06:
+            self.path_idx += 1
+            self.log('waypoint %d atteint (dist %.2f m)' % (self.path_idx, dist))
+            self.root.after(100, self.follow_tick)
+            return
+        th_des = math.atan2(dy, dx)
+        e = th_des - m.th
+        while e > math.pi: e -= 2 * math.pi
+        while e < -math.pi: e += 2 * math.pi
+        w = max(-100, min(100, int(-100 * e / (math.pi / 2))))   # e>0 = cible a gauche -> w<0
+        sp = max(25, min(100, int(dist * 200)))  # ralentit pres du but (floor anti-deadband)
+        if abs(e) > math.radians(60):
+            vx, vy = 0, 0                         # tourne sur place d'abord
+        else:
+            vx = int(sp * math.cos(e))
+            vy = -int(sp * math.sin(e))           # vy>0 = droite = -y
+        self.send_move(vx, vy, w)
+        self.root.after(100, self.follow_tick)
+    def on_map_click(self, ev):
+        x, y = self.c2w(ev.x, ev.y)
+        if self.tool == 'wall':
+            if self.wall_start is None:
+                self.wall_start = (x, y)
+                self.log('mur: 1er point (%.2f, %.2f) — cliquer le 2e' % (x, y))
+            else:
+                self.map_model.add_wall(self.wall_start, (x, y))
+                self.log('mur ajoute: (%.2f,%.2f)-(%.2f,%.2f)' % (self.wall_start + (x, y)))
+                self.wall_start = None
+            self.refresh_map()
+        elif self.tool == 'obstacle':
+            self.map_model.add_obstacle(x, y)
+            self.log('obstacle ajoute: (%.2f, %.2f) r=0.10 m' % (x, y))
+            self.refresh_map()
+        elif self.tool == 'path':
+            self.path.append((x, y))
+            self.log('waypoint %d: (%.2f, %.2f)' % (len(self.path), x, y))
+            self.refresh_map()
+        elif self.tool == 'erase':
+            if self.map_model.remove_near(x, y):
+                self.log('element supprime pres de (%.2f, %.2f)' % (x, y))
+            self.refresh_map()
+    def export_traj(self):
+        import json
+        data = {
+            'pose': {'x': self.mapper.x, 'y': self.mapper.y, 'th': self.mapper.th,
+                     'slip': self.mapper.slip},
+            'traj': list(self.mapper.traj),
+            'calib': {'drift_dps': DRIFT_DPS, 'vmax': VMAX, 'wmax': WMAX},
+        }
+        path = r'C:\temp\traj_export.json'
+        with open(path, 'w') as f:
+            json.dump(data, f)
+        self.log('trajectoire exportee dans %s (%d pts)' % (path, len(data['traj'])))
+    def clear_map_model(self):
+        self.map_model.clear()
+        self.wall_start = None
+        self.log('murs/obstacles effaces')
+        self.refresh_map()
+    def reset_map(self):
+        self.mapper.reset()
+        self.draw_map()
+        self.log('trajectoire reset (PC)')
+    def refresh_map(self):
+        self.pose_lbl.configure(text=self.mapper.pose_line())
+        self.draw_map()
+        if self.map_auto.get():
+            self.root.after(1000, self.refresh_map)
+    def draw_map(self):
+        c = self.canvas
+        c.delete('all')
+        W, H = self.CW, self.CH
+        c.create_rectangle(1, 1, W - 1, H - 1, outline='#999')
+        # grille 1 m + axes (taille = self.map_size metres)
+        n = int(self.map_size)
+        for i in range(n + 1):
+            gx = 10 + i / float(n) * (W - 20)
+            c.create_line(gx, 10, gx, H - 10, fill='#eee' if i not in (0, n) else '#bbb')
+            gy = 10 + i / float(n) * (H - 20)
+            c.create_line(10, gy, W - 10, gy, fill='#eee' if i not in (0, n) else '#bbb')
+            if i % 5 == 0 or n <= 6:
+                c.create_text(gx, H - 6, text='%d' % (i - n // 2), fill='#999', font=('TkDefaultFont', 7))
+                c.create_text(6, gy, text='%d' % (n // 2 - i), fill='#999', font=('TkDefaultFont', 7), anchor='w')
+        c.create_line(self.w2c_x(0), 10, self.w2c_x(0), H - 10, fill='#ccc')
+        c.create_line(10, self.w2c_y(0), W - 10, self.w2c_y(0), fill='#ccc')
+        # murs et obstacles (carte manuelle)
+        for a, b in self.map_model.walls:
+            c.create_line(self.w2c_x(a[0]), self.w2c_y(a[1]), self.w2c_x(b[0]), self.w2c_y(b[1]),
+                          fill='#444', width=4)
+        for ox, oy, r in self.map_model.obstacles:
+            c.create_oval(self.w2c_x(ox - r), self.w2c_y(oy + r),
+                          self.w2c_x(ox + r), self.w2c_y(oy - r), fill='#ff8800', outline='#a50')
+        # trajectoire
+        pts = list(self.mapper.traj)
+        if len(pts) > 1:
+            flat = []
+            for x, y in pts:
+                flat += [self.w2c_x(x), self.w2c_y(y)]
+            c.create_line(*flat, fill='blue', width=2)
+        for x, y in pts:
+            c.create_oval(self.w2c_x(x) - 1.5, self.w2c_y(y) - 1.5,
+                          self.w2c_x(x) + 1.5, self.w2c_y(y) + 1.5, fill='blue', outline='')
+        # chemin programme (waypoints + segments)
+        if self.path:
+            for i, (wx, wy) in enumerate(self.path):
+                c.create_oval(self.w2c_x(wx) - 4, self.w2c_y(wy) - 4,
+                              self.w2c_x(wx) + 4, self.w2c_y(wy) + 4,
+                              fill='green', outline='black')
+                c.create_text(self.w2c_x(wx) + 8, self.w2c_y(wy), text=str(i + 1), fill='green')
+            if len(self.path) > 1:
+                flat = []
+                for wx, wy in self.path:
+                    flat += [self.w2c_x(wx), self.w2c_y(wy)]
+                c.create_line(*flat, fill='green', width=2, dash=(6, 4))
+            if self.path_active and self.path_idx < len(self.path):
+                wx, wy = self.path[self.path_idx]
+                mm = self.mapper
+                c.create_line(self.w2c_x(mm.x), self.w2c_y(mm.y), self.w2c_x(wx), self.w2c_y(wy),
+                              fill='green', width=1)
+        # rover (fleche selon th)
+        m = self.mapper
+        rx, ry = self.w2c_x(m.x), self.w2c_y(m.y)
+        L = 12
+        tip = (rx + L * math.cos(m.th), ry - L * math.sin(m.th))
+        left = (rx + 0.6 * L * math.cos(m.th + 2.5), ry - 0.6 * L * math.sin(m.th + 2.5))
+        right = (rx + 0.6 * L * math.cos(m.th - 2.5), ry - 0.6 * L * math.sin(m.th - 2.5))
+        c.create_polygon(tip, left, right, fill='red', outline='black')
+        # 1er point de mur en cours
+        if self.wall_start:
+            c.create_oval(self.w2c_x(self.wall_start[0]) - 4, self.w2c_y(self.wall_start[1]) - 4,
+                          self.w2c_x(self.wall_start[0]) + 4, self.w2c_y(self.wall_start[1]) + 4,
+                          outline='green', width=2)
+        d, _, _ = self.map_model.nearest(m.x, m.y)
+        info = '%d pts traj | %d murs, %d obstacles | %s' % (
+            len(pts), len(self.map_model.walls), len(self.map_model.obstacles),
+            ('proche: %.2f m' % d) if d is not None else 'aucun obstacle')
+        c.create_text(W // 2, 8, text=info + '  —  carte %.0fx%.0f m' % (self.map_size, self.map_size), fill='black')
+    # ================================================== onglet CAPTEURS
+    def build_sensors(self):
+        t = self.tab_sens
+        self.imu_lbl = ttk.Label(t, text='imu: -'); self.imu_lbl.pack(anchor='w', padx=8, pady=2)
+        self.dist_lbl = ttk.Label(t, text='dist: -'); self.dist_lbl.pack(anchor='w', padx=8, pady=2)
+        self.bat2_lbl = ttk.Label(t, text='bat: -'); self.bat2_lbl.pack(anchor='w', padx=8, pady=2)
+        self.diag_lbl = ttk.Label(t, text='diag: -'); self.diag_lbl.pack(anchor='w', padx=8, pady=2)
+        bar = ttk.Frame(t); bar.pack(pady=6)
+        ttk.Button(bar, text='imu', command=lambda: self.send('imu')).pack(side='left', padx=3)
+        ttk.Button(bar, text='dist', command=lambda: self.send('dist')).pack(side='left', padx=3)
+        ttk.Button(bar, text='bat', command=lambda: self.send('bat')).pack(side='left', padx=3)
+        ttk.Button(bar, text='diag', command=lambda: self.send('diag')).pack(side='left', padx=3)
+        ttk.Button(bar, text='pinscan', command=lambda: self.send('pinscan')).pack(side='left', padx=3)
+        ttk.Button(bar, text='i2csc', command=lambda: self.send('i2csc')).pack(side='left', padx=3)
+        ttk.Button(bar, text='scan 0-180', command=self.do_scan).pack(side='left', padx=3)
+        ttk.Button(bar, text='scan_stop', command=lambda: self.send('scan_stop')).pack(side='left', padx=3)
+        self.scan_cv = tk.Canvas(t, width=700, height=180, bg='white')
+        self.scan_cv.pack(pady=6)
+    def do_scan(self):
+        if not (self.r and self.r.alive):
+            return
+        threading.Thread(target=self._scan_worker, daemon=True).start()
+    def _scan_worker(self):
+        pts = collect_scan(self.r, 40.0)
+        self.root.after(0, lambda: self.draw_scan(pts))
+    def draw_scan(self, pts):
+        c = self.scan_cv
+        c.delete('all')
+        W, H = 700, 180
+        c.create_rectangle(1, 1, W - 1, H - 1, outline='#bbb')
+        if not pts:
+            c.create_text(W // 2, H // 2, text='scan vide', fill='gray')
+            return
+        import math
+        cx, cy, R = W // 2, H - 10, H - 25
+        c.create_line(cx, cy, cx, cy - R, outline='#ddd')
+        for a, d in pts:
+            if d < 0:
+                continue
+            r = min(d, 300.0) / 300.0 * R
+            th = math.radians(90 - a)
+            c.create_line(cx, cy, cx + r * math.cos(th), cy - r * math.sin(th), fill='orange')
+        c.create_text(W // 2, 12, text='%d points (0-180 deg, rayon 300 cm)' % len(pts), fill='black')
+    # ================================================== onglet CONSOLE
+    def build_console(self):
+        t = self.tab_cli
+        bar = ttk.Frame(t); bar.pack(pady=4, fill='x')
+        self.cli_var = tk.StringVar()
+        e = ttk.Entry(bar, textvariable=self.cli_var)
+        e.pack(side='left', fill='x', expand=True, padx=4)
+        e.bind('<Return>', lambda ev: self.cli_send())
+        ttk.Button(bar, text='Envoyer', command=self.cli_send).pack(side='left', padx=4)
+        self.log_txt = tk.Text(t, height=24, state='disabled')
+        self.log_txt.pack(fill='both', expand=True, padx=4, pady=4)
+    def cli_send(self):
+        c = self.cli_var.get().strip()
+        if c:
+            self.send(c)
+            self.cli_var.set('')
+    # ================================================== boucle principale
+    def poll(self):
+        if self.r:
+            try:
+                while True:
+                    k, v = self.r.q.get_nowait()
+                    if k == '__closed__':
+                        self.conn_lbl.configure(text='CONNEXION PERDUE', foreground='red')
+                        self.r = None
+                    elif v.startswith('bat '):
+                        self.bat_lbl.configure(text='bat: %s V' % v[4:])
+                        self.bat2_lbl.configure(text='bat: %s V' % v[4:])
+                    elif v.startswith('tl '):
+                        # donnee brute telemetry -> integration carte cote PC
+                        self.mapper.feed_line(v, self.speed_var.get())
+                        self.check_collision(v)   # alimente le detecteur de choc
+                        # integration gyro pour l'arret des pivots (fenetres courtes)
+                        try:
+                            t_tl = int(v.split()[1]); gz = int(v.split()[11])
+                            if self._last_tl_t is not None:
+                                d = (t_tl - self._last_tl_t) / 1e6
+                                if d < 0: d += 2 ** 32 / 1e6
+                                if 0 < d <= 1.0:
+                                    self._gyro_th += math.radians((gz + 23) / 131.0) * d
+                            self._last_tl_t = t_tl
+                        except (ValueError, IndexError):
+                            pass
+                        if hasattr(self, 'pose_lbl') and self.nb.index('current') == 2:
+                            self.pose_lbl.configure(text=self.mapper.pose_line())
+                    elif v.startswith('pose '):
+                        self.pose_lbl.configure(text=v)
+                        self.log('<< ' + v)
+                    elif v.startswith('imu '):
+                        self.imu_lbl.configure(text=v)
+                        self.log('<< ' + v)
+                    elif v.startswith('dist '):
+                        self.dist_lbl.configure(text=v)
+                        self.log('<< ' + v)
+                    elif v.startswith('diag '):
+                        self.diag_lbl.configure(text=v)
+                        self.log('<< ' + v)
+                    elif v and v != 'pong':
+                        self.log('<< ' + v)
+            except queue.Empty:
+                pass
+        self.root.after(100, self.poll)
+    def quit(self):
+        if self.r:
+            self.r.send('stop')
+            self.r.send('telemetry 0')
+            time.sleep(0.15)
+            self.r.close()
+        self.root.destroy()
+if __name__ == '__main__':
+    root = tk.Tk()
+    App(root)
+    root.mainloop()

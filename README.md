@@ -1,53 +1,46 @@
-# AstraRover webapp
+# 🤖 Astra-Rover
 
-Télécommande du rover (Pico W) depuis le navigateur d'un téléphone, hébergée
-gratuitement sur **GitHub Pages**. Un seul fichier : `index.html`.
+Rover autonome sur **Raspberry Pi Pico W** : roues mecanum 4× (driver Yahboom Quad-MD, I2C 0x26), IMU MPU-6050, capteur ultrason SRF05 sur servo SG90, pilotage multi-canal (TCP 4242 / HTTP 8080 / BLE NUS / console USB), connexion distante via Tailscale, applications PC (tkinter) / web / Android, vidéo MJPEG, OTA signée Ed25519.
 
-## Publier sur GitHub Pages (5 min, sans git)
+## 📚 Documentation
 
-1. Sur github.com → **New repository** → nom `Astra-Rover`, **Public**
-   (obligatoire pour GitHub Pages gratuit) → Create.
-2. Dans le repo → **Add file → Upload files** → glisser `index.html`
-   (ce dossier) → Commit.
-3. **Settings → Pages → Build and deployment** → Source = *Deploy from a branch*,
-   branche `main`, dossier `/ (root)` → Save.
-4. Attendre 1–2 min → l'URL apparaît en haut de la page Pages :
-   `https://Hugo-Pineau.github.io/Astra-Rover/`
+- [**GUIDE.md**](GUIDE.md) — documentation technique complète (hardware, brochage, firmware build 1415+, protocole texte, applications, sécurité, procédures flash/OTA)
+- [**ROADMAP.md**](ROADMAP.md) — roadmap par phases (Phase 1 fondations ✅ → Phase 2 UI → Phase 3 autonomie/jumeau 3D ⭐ → Phase 4 déploiement)
+- [**SCHEMA_INTERFACE.md**](SCHEMA_INTERFACE.md) + [**mockup_interface.html**](mockup_interface.html) — conception from-scratch de l'interface finale « Command Deck » (maquette ouvrable dans un navigateur)
+- [PHASE1_RAPPORT.md](PHASE1_RAPPORT.md) / [PHASE1_4G_RAPPORT.md](PHASE1_4G_RAPPORT.md) — bilan de la Phase 1 (connexion, sécurité, bug N1, tests 7/7)
 
-Alternative avec la CLI : `gh repo create Astra-Rover --public --source=. --push`
-(puis Settings → Pages → main / root).
+## 📁 Arborescence
 
-## Utiliser
+```
+├── app/               Application PC (tkinter) + client CLI + profils de connexion
+├── firmware_c/        Firmware C du Pico W (src/, diag/, tools/, CMakeLists, build.ps1)
+├── tools/             Outils OTA : signature Ed25519, certificats, vecteurs de test
+├── client_pc.py       Client CLI TCP/TLS (--cmd, --script, --plot, --csv)
+├── client_ble.py      Client BLE NUS
+├── ota_flash.py       OTA signée vers le rover
+├── tests_robustesse/  Tests réseau (mode simulation + réel --host)
+├── infra/             Connexion distante : Tailscale (gateway, termux) + watchdog PC
+├── index.html         Webapp de pilotage (GitHub Pages, servie depuis la racine)
+└── .nojekyll          GitHub Pages
+```
 
-1. Téléphone **sur le même WiFi que le rover** (ex. `SFR_3AF8`).
-2. Ouvrir `https://Hugo-Pineau.github.io/Astra-Rover/`.
-3. Renseigner **IP du rover** (`192.168.1.59`) et le **token**
-   (`ASTRA-…`, commande `settoken` côté rover) → « Enregistrer & connecter ».
-   Les deux sont mémorisés en `localStorage`.
+## 🚀 Démarrage rapide
 
-## Fonctionnalités
+```bash
+# App PC (Python 3.12 + tkinter)
+py app\rover_app.py
 
-- Joystick 2D tactile → `GET /move?vx=&vy=&w=` à 20 Hz tant que actif, stop au relâché
-- Boutons ⟲ / ⟳ (maintenir) → rotation sur place
-- **STOP** géant → `GET /stop`
-- Slider vitesse 15–40 % → `GET /speed?p=`
-- Télémétrie 2 Hz via `GET /status.json` : batterie (rouge < 6,4 V), **RSSI WiFi**,
-  mode, firmware, bandeau **LOCKOUT** + auto-stop
-- Journal des événements
+# Client CLI
+py client_pc.py --host 10.194.178.52 --token <TOKEN> --cmd status
 
-## Prérequis firmware
+# Build firmware (toolchain C:\tools + C:\pico-sdk)
+$env:PICO_SDK_PATH='C:\pico-sdk'
+cd firmware_c && .\build.ps1 && py make_uf2.py --from-bin build\rover_fw.bin
 
-Le firmware du rover doit répondre **CORS** (build ≥ 1415) :
-`Access-Control-Allow-Origin: *` + preflight `OPTIONS → 204`, et
-`/status.json` enrichi de `rssi` et `lockout`.
-Sans ça, la page GitHub Pages est bloquée par le navigateur (cross-origin).
+# Tests robustesse (simulation, sans matériel)
+py tests_robustesse\test_robustesse.py
+```
 
-Astuce : la page servie par le rover lui-même (`http://192.168.1.59:8080/`)
-fonctionne aussi, même sans GitHub Pages (même origine, pas de CORS).
+## 🔒 Sécurité
 
-## Sécurité
-
-- Le token transite en paramètre d'URL (`?token=…`) : ne partage pas l'URL
-  avec le token incluse. Le rover exige le token sur **toutes** les routes HTTP.
-- Changer le token par défaut : `settoken <nouveau>` puis `conf save` côté rover.
-- Ne jamais exposer le port 8080 du rover sur Internet sans relais authentifié.
+Aucun secret dans ce repo : mots de passe WiFi = `***REMOVED***`, token = placeholder `ASTRA-SET-PROD-TOKEN-HERE`. Ne **jamais** y pousser de clés (`*.pem`, `ota_dev_key.txt`), de firmwares binaires (`*.uf2`), de backups (`*.bak`) ou de `__pycache__` — voir `.gitignore`.

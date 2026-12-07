@@ -1,18 +1,18 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-client_pc.py — client de contrôle du rover via le relais VPS (frp).
+client_pc.py â€” client de contrÃ´le du rover via le relais VPS (frp).
 
-Chaîne : PC -> IP_VPS:4242 -> frps -> frpc (Termux, téléphone embarqué)
-         -> hotspot téléphone -> rover Pico W:4242
+ChaÃ®ne : PC -> IP_VPS:4242 -> frps -> frpc (Termux, tÃ©lÃ©phone embarquÃ©)
+         -> hotspot tÃ©lÃ©phone -> rover Pico W:4242
 
-Le firmware exige une auth : 1re ligne envoyée = "auth <ROVER_TOKEN>".
-Un "ping" est envoyé toutes les 10 s (keepalive anti CGNAT / zombie 60 s).
+Le firmware exige une auth : 1re ligne envoyÃ©e = "auth <ROVER_TOKEN>".
+Un "ping" est envoyÃ© toutes les 10 s (keepalive anti CGNAT / zombie 60 s).
 
 Usage :
   py client_pc.py --host IP_VPS --token ASTRA-...            # mode interactif
   py client_pc.py --host IP_VPS --token ... --cmd "dist"     # commande unique
-  py client_pc.py --host IP_VPS --token ... --video          # affiche juste l'URL vidéo
+  py client_pc.py --host IP_VPS --token ... --video          # affiche juste l'URL vidÃ©o
   py client_pc.py --host H --token T --script cmds.txt       # envoie un fichier de commandes
   py client_pc.py --host H --token T --plot bat --duration 10 # sparklines ASCII (imu|bat|odo)
   py client_pc.py --host H --token T --csv run.csv --plot odo # log CSV + sparkline
@@ -22,21 +22,21 @@ Usage :
                                                              # (cert auto-signe embarque :
                                                              #  firmware_c/tools/astra-rover-cert.pem)
 
---plot <imu|bat|odo>  : sparklines ASCII (stdlib, pas de matplotlib) alimentées
+--plot <imu|bat|odo>  : sparklines ASCII (stdlib, pas de matplotlib) alimentÃ©es
                         par le flux "telemetry 1" (lignes "tl ..." 15 champs).
                         imu = |a| en g, bat = V batterie, odo = distance integree
                         depuis les 4 canaux moteurs (VMAX=0.5 m/s a 3600).
---csv <fichier>       : chaque ligne reçue est loguée (ts, elapsed, raw) ; les
-                        lignes "tl" ajoutent les 15 champs parsés en colonnes.
+--csv <fichier>       : chaque ligne reÃ§ue est loguÃ©e (ts, elapsed, raw) ; les
+                        lignes "tl" ajoutent les 15 champs parsÃ©s en colonnes.
 --script <fichier>    : envoie les commandes du fichier ligne par ligne, avec
                         --delay secondes entre chaque (lignes vides/# = ignorees).
---duration <s>        : temps d'écoute après --cmd/--script (défaut : 1 s pour
-                        --cmd seul, 5 s avec --plot/--csv, 2 s après --script).
+--duration <s>        : temps d'Ã©coute aprÃ¨s --cmd/--script (dÃ©faut : 1 s pour
+                        --cmd seul, 5 s avec --plot/--csv, 2 s aprÃ¨s --script).
 
-La liste complète des commandes du firmware s'obtient avec la commande "help"
+La liste complÃ¨te des commandes du firmware s'obtient avec la commande "help"
 (TCP 4242 ; idem sur BLE via client_ble.py et sur la console USB locale).
 
-Vidéo : ouvrir http://IP_VPS:1984/ dans un navigateur (stream "rovercam").
+VidÃ©o : ouvrir http://IP_VPS:1984/ dans un navigateur (stream "rovercam").
 """
 
 import argparse
@@ -59,7 +59,7 @@ SPARK = " .:-=+*#%@"
 
 
 def sparkline(values, width=60):
-    """values -> chaîne ASCII de longueur <= width (10 niveaux)."""
+    """values -> chaÃ®ne ASCII de longueur <= width (10 niveaux)."""
     if not values:
         return ""
     vals = list(values)[-width:]
@@ -115,23 +115,23 @@ def main():
                     help="avec --tls : certificat du rover pour VERIFIER la chaine "
                          "(ex. firmware_c/tools/astra-rover-cert.pem). Sans --cacert : "
                          "cert auto-signe -> verification DESACTIVEE (MITM possible), warning affiche")
-    ap.add_argument("--token", default=os.environ.get("ROVER_TOKEN", "ASTRA-CHANGE-ME-7f3d9a2c"))
-    ap.add_argument("--cmd", help="commande unique à envoyer (ex. 'dist', 'move 50 0 0')")
-    ap.add_argument("--video", action="store_true", help="affiche l'URL vidéo et quitte")
+    ap.add_argument("--token", default=os.environ.get("ROVER_TOKEN", "ASTRA-SET-PROD-TOKEN-HERE"))
+    ap.add_argument("--cmd", help="commande unique Ã  envoyer (ex. 'dist', 'move 50 0 0')")
+    ap.add_argument("--video", action="store_true", help="affiche l'URL vidÃ©o et quitte")
     ap.add_argument("--plot", choices=["imu", "bat", "odo"],
-                    help="sparkline ASCII de la métrique (flux telemetry auto)")
-    ap.add_argument("--csv", metavar="FICHIER", help="log CSV de toutes les lignes reçues (+ champs tl parsés)")
-    ap.add_argument("--script", metavar="FICHIER", help="fichier de commandes envoyées ligne par ligne")
-    ap.add_argument("--delay", type=float, default=0.5, help="délai entre 2 commandes de --script (s)")
+                    help="sparkline ASCII de la mÃ©trique (flux telemetry auto)")
+    ap.add_argument("--csv", metavar="FICHIER", help="log CSV de toutes les lignes reÃ§ues (+ champs tl parsÃ©s)")
+    ap.add_argument("--script", metavar="FICHIER", help="fichier de commandes envoyÃ©es ligne par ligne")
+    ap.add_argument("--delay", type=float, default=0.5, help="dÃ©lai entre 2 commandes de --script (s)")
     ap.add_argument("--duration", type=float, default=None,
-                    help="temps d'écoute après --cmd/--script (s)")
+                    help="temps d'Ã©coute aprÃ¨s --cmd/--script (s)")
     args = ap.parse_args()
 
     if args.video:
         print(f"Video : http://{args.host}:1984/  (stream 'rovercam')")
         return
 
-    # durée d'écoute par défaut selon le mode (--cmd seul = comportement historique 1 s)
+    # durÃ©e d'Ã©coute par dÃ©faut selon le mode (--cmd seul = comportement historique 1 s)
     if args.duration is None:
         if args.cmd and not (args.plot or args.csv or args.script):
             args.duration = 1.0
@@ -141,7 +141,7 @@ def main():
             args.duration = 5.0
 
     port = args.port if args.port is not None else (TLS_PORT if args.tls else TCP_PORT)
-    print(f"Connexion à {args.host}:{port} {'(TLS)' if args.tls else ''} ...")
+    print(f"Connexion Ã  {args.host}:{port} {'(TLS)' if args.tls else ''} ...")
     s = socket.create_connection((args.host, port), timeout=10)
     if args.tls:
         import ssl
@@ -165,8 +165,8 @@ def main():
               f"(peer cert: {s.getpeercert(binary_form=False) is not None})")
     s.settimeout(1.0)
     buf = [b""]
-    # lock d'envoi : pinger/reader/main/script peuvent envoyer en parallèle ;
-    # sur un SSLSocket un sendall concurrent corrompt le record TLS (bug constaté en sim)
+    # lock d'envoi : pinger/reader/main/script peuvent envoyer en parallÃ¨le ;
+    # sur un SSLSocket un sendall concurrent corrompt le record TLS (bug constatÃ© en sim)
     send_lock = threading.Lock()
     def send(data):
         with send_lock:
@@ -177,7 +177,7 @@ def main():
     line = recv_line(s, buf)
     print("<-", line)
     if line != "ok auth":
-        print("ERREUR : auth refusée — vérifier ROVER_TOKEN (config.h) et --token")
+        print("ERREUR : auth refusÃ©e â€” vÃ©rifier ROVER_TOKEN (config.h) et --token")
         sys.exit(2)
 
     stop = threading.Event()
@@ -192,7 +192,7 @@ def main():
         csv_f.flush()
         print(f"CSV -> {args.csv}")
 
-    plot_hist = deque(maxlen=120)     # valeurs de la métrique choisie
+    plot_hist = deque(maxlen=120)     # valeurs de la mÃ©trique choisie
     odo_state = {"dist": 0.0, "last_t_us": None}
     last_render = [0.0]
 
@@ -299,13 +299,13 @@ def main():
                 break
             n += 1
             time.sleep(args.delay)
-        print(f"Script terminé : {n} commande(s) envoyée(s), écoute {args.duration} s ...", flush=True)
+        print(f"Script terminÃ© : {n} commande(s) envoyÃ©e(s), Ã©coute {args.duration} s ...", flush=True)
         stop.wait(args.duration)
         stop.set()
         if args.plot and sys.stdout.isatty():
-            print()  # newline après la sparkline en \r
+            print()  # newline aprÃ¨s la sparkline en \r
         try:
-            send(b"stop\n")   # sécurité : moteurs à 0 à la fermeture
+            send(b"stop\n")   # sÃ©curitÃ© : moteurs Ã  0 Ã  la fermeture
             time.sleep(0.3)
             s.close()
         except OSError:
@@ -324,7 +324,7 @@ def main():
             csv_f.close()
         return
 
-    print("Mode interactif — taper une commande (ping, dist, imu, scan, move vx vy w, stop, diag, reboot,")
+    print("Mode interactif â€” taper une commande (ping, dist, imu, scan, move vx vy w, stop, diag, reboot,")
     print("  status, time, odo, go <m>, turn <deg>, stall, telemetry 1|0,")
     print("  log start|stop|status|dump|erase, rec <nom>|rec stop, play <nom>, macro list|del|save|load|erase,")
     print("  set <cle> <v>, get [cle], conf save|reset, wifi list|add|del, settoken <t>, help). Ctrl+C pour quitter.")
@@ -341,7 +341,7 @@ def main():
         if args.plot and sys.stdout.isatty():
             print()
         try:
-            send(b"stop\n")   # sécurité : moteurs à 0 à la fermeture
+            send(b"stop\n")   # sÃ©curitÃ© : moteurs Ã  0 Ã  la fermeture
             time.sleep(0.3)
             s.close()
         except OSError:

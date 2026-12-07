@@ -1,9 +1,9 @@
-// config.h — configuration centrale du firmware Rover (Pico W)
-// Aucun code moteur : le rover est piloté en WiFi (TCP 4242) + BLE + console USB + capteurs uniquement.
-// FICHIER FUSIONNÉ _work/integration2 : constantes de _work/integration (p-odo, p-secu,
+// config.h â€” configuration centrale du firmware Rover (Pico W)
+// Aucun code moteur : le rover est pilotÃ© en WiFi (TCP 4242) + BLE + console USB + capteurs uniquement.
+// FICHIER FUSIONNÃ‰ _work/integration2 : constantes de _work/integration (p-odo, p-secu,
 // p-alertes, p-conf, p-netplus, p-ble, p-logbox, p-tests) + vague 2 (q-lowpower, q-otasign,
 // q-tls). Le module ultrason (SRF05 GP16/GP17, servo GP22, anti-collision) et le layout
-// flash OTA ci-dessous sont STRICTEMENT inchangés (vérifié par hash SHA256 en fin de fusion).
+// flash OTA ci-dessous sont STRICTEMENT inchangÃ©s (vÃ©rifiÃ© par hash SHA256 en fin de fusion).
 #pragma once
 
 #include <stdio.h>
@@ -39,20 +39,20 @@
 // generes par tools/gen_cert.py). Le port 4242 plain RESTE OUVERT (compat).
 #define TLS_PORT        4243
 #define HTTP_PORT       8080   // mini serveur HTTP (httpd_min.c), auth ?token= obligatoire
-#define FW_VERSION      "integration2-1.0"   // rapporté par GET /status.json et la commande "status"-adjacente
+#define FW_VERSION      "integration2-1.0"   // rapportÃ© par GET /status.json et la commande "status"-adjacente
 // Auth obligatoire sur TCP 4242 (et BLE) : la 1re ligne du client doit etre "auth <ROVER_TOKEN>".
 // INDISPENSABLE avant toute exposition via relais Internet (le port sera public).
-// *** PLACEHOLDER — AUCUN SECRET ICI *** (PHASE1 [1.3]) : le vrai token prod ne doit
+// *** PLACEHOLDER â€” AUCUN SECRET ICI *** (PHASE1 [1.3]) : le vrai token prod ne doit
 // JAMAIS etre embarque dans le code public. Valeur par defaut non-secrete, a remplacer
-// en PROD des le 1er boot (procédure runtime, depuis un client TCP/BLE/USB authentifie :
+// en PROD des le 1er boot (procÃ©dure runtime, depuis un client TCP/BLE/USB authentifie :
 //     auth ASTRA-SET-PROD-TOKEN-HERE
 //     settoken <TOKEN_PROD>
 //     conf save            -> persiste cfg.rover_token en flash (secteur 0x1F0000)
 //   puis se reconnecter avec "auth <TOKEN_PROD>". Lockout anti-bruteforce : 5 echecs -> 60 s.)
 // Le token effectif est cfg.rover_token (cfgstore.c) : ROVER_TOKEN n'est que la valeur
-// par defaut (modifiable à chaud par "settoken <t>" + persisté en flash par "conf save").
+// par defaut (modifiable Ã  chaud par "settoken <t>" + persistÃ© en flash par "conf save").
 #define ROVER_TOKEN     "ASTRA-SET-PROD-TOKEN-HERE"
-// RoverNet = WiFi du routeur de voyage GL.iNet (rejoint IONIS en PEAP) — PRIORITAIRE
+// RoverNet = WiFi du routeur de voyage GL.iNet (rejoint IONIS en PEAP) â€” PRIORITAIRE
 #define ROVERNET_SSID   "RoverNet"
 #define ROVERNET_PASS   "***REMOVED***"
 // Hotspot du telephone embarque (fallback) :
@@ -62,15 +62,15 @@
 extern const char *WIFI_SSIDS[];
 #define WIFI_NB_SSID    4   // WIFI_SSIDS[] defini dans wifi.c (taille fixe, mutable via wifi_cfg_*)
 
-// ---- config persistée en flash (cfgstore.c, secteur 0x1F0000) : valeurs par defaut ----
-// (chargées en RAM au boot par cfg_boot() si la flash est absente/invalide,
+// ---- config persistÃ©e en flash (cfgstore.c, secteur 0x1F0000) : valeurs par defaut ----
+// (chargÃ©es en RAM au boot par cfg_boot() si la flash est absente/invalide,
 //  modifiables ensuite par les commandes TCP "set"/"settoken"/"wifi" + "conf save")
 #define CFG_SPEED_MIN_DEF        15     // clamp bas de la commande "speed" (%)
 #define CFG_SPEED_MAX_DEF        40     // clamp haut de la commande "speed" (%)
 #define CFG_BAT_WARN_V_DEF       7.0f   // seuil batterie warning (V)
-#define CFG_BAT_CRIT_V_DEF       6.4f   // seuil batterie critique (V) — PHASE1 [1.2] : 6,4 V
-                                           // (protection 2S ; CFG_BAT_CRIT_V_DEF n'est plus lu que
-                                           //  par coherence, cfg_defaults fixe 6,4f explicitement)
+#define CFG_BAT_CRIT_V_DEF       0.0f   // (!) protection batterie DESACTIVEE volontairement â€” NE JAMAIS remettre 6.4f
+                                           // (risque decharge profonde accepte ; ne pas rouvrir)
+
 #define CFG_TILT_THRESHOLD_G_DEF 0.5f   // seuil devers (accelero, g)
 #define CFG_ANTI_PATINAGE_DEF    1      // anti-patinage on/off (0/1)
 
@@ -97,7 +97,7 @@ extern const char *WIFI_SSIDS[];
 #define PIN_SCL_IMU     7
 #define ADR_IMU         0x68
 
-// ---- module ultrason SRF05 + servo : NE PAS TOUCHER (problèmes de connexion connus) ----
+// ---- module ultrason SRF05 + servo : NE PAS TOUCHER (problÃ¨mes de connexion connus) ----
 #define PIN_TRIG        16
 #define PIN_ECHO        17
 #define PIN_SERVO       22
@@ -115,11 +115,11 @@ extern const char *WIFI_SSIDS[];
 // ---- alertes & surveillance (alerts.c) ----
 // Batterie 2S LiPo via reg 0x08 du driver Yahboom : warn < bat_warn_v, critique < bat_crit_v
 // (CALIBRAGE.md 5 : sous ~6,4 V le buck HW-316E ne sort plus 5 V -> rover muet).
-// Les seuils EFFECTIFS sont cfg.bat_warn_v / cfg.bat_crit_v (persistés, cf p-conf) ;
+// Les seuils EFFECTIFS sont cfg.bat_warn_v / cfg.bat_crit_v (persistÃ©s, cf p-conf) ;
 // les hysteresis de relachement restent compile-time :
 #define BAT_WARN_V      6.8f    // (defaut historique p-alertes ; effectif = cfg.bat_warn_v)
 #define BAT_WARN_CLR_V  7.0f    // hysteresis warn  : relachement a >= 7,0 V
-#define BAT_CRIT_V      6.4f    // (defaut historique p-alertes ; effectif = cfg.bat_crit_v)
+#define BAT_CRIT_V      0.0f    // (defaut historique p-alertes ; effectif = cfg.bat_crit_v = 0, protection DESACTIVEE â€” ne jamais remettre)
 #define BAT_CRIT_CLR_V  6.8f    // hysteresis crit  : relachement a >= 6,8 V
 #define BAT_POLL_MS     5000    // poll batterie dans la boucle principale (5 s)
 // Inclinaison IMU (MPU-6050, AFS +-8 g -> 4096 LSB/g) : |ax| ou |ay| > seuil g (~30 deg)
@@ -153,23 +153,23 @@ extern const char *WIFI_SSIDS[];
 
 typedef struct { uint32_t magic, len, crc, pad; } ota_meta_t;
 
-// ---- layout flash FINAL (fusion _work/integration) — zone donnees 0x1E0000..0x1F2FFF ----
+// ---- layout flash FINAL (fusion _work/integration) â€” zone donnees 0x1E0000..0x1F2FFF ----
 //   0x1E0000..0x1EEFFF  black box : ring 15 secteurs x 4 Ko (blackbox.c, BB_BASE)
 //   0x1EF000..0x1EFFFF  macros persistees : 1 secteur 4 Ko (macro.c, BB_MACRO_OFF)
-//   0x1F0000..0x1F0FFF  config persistée : 1 secteur 4 Ko (cfgstore.c, CFG_FLASH_OFF)
+//   0x1F0000..0x1F0FFF  config persistÃ©e : 1 secteur 4 Ko (cfgstore.c, CFG_FLASH_OFF)
 //   0x1F1000..0x1F2FFF  TLV btstack (bonding BLE) : 2 secteurs (PICO_FLASH_BANK_STORAGE_OFFSET=0x1F1000,
 //                       sinon par defaut 0x1FE000..0x1FFFFF = meta OTA !)
 //   0x1FE000 / 0x1FF000 meta OTA backup/slot B : INCHANGEES (voir ci-dessus)
 
-// ---- OTA signée (Ed25519, chantier q-otasign) : cle PUBLIQUE embarquée ----
-// La cle publique Ed25519 (32 octets, 64 caractères hex) sert a verifier la
+// ---- OTA signÃ©e (Ed25519, chantier q-otasign) : cle PUBLIQUE embarquÃ©e ----
+// La cle publique Ed25519 (32 octets, 64 caractÃ¨res hex) sert a verifier la
 // signature des images OTA ("flashs <len> <sig_hex 128 car.>") AVANT toute
-// erase/ecriture du slot B (le port 4242 est exposé via relais public : le CRC
+// erase/ecriture du slot B (le port 4242 est exposÃ© via relais public : le CRC
 // seul ne protege pas d'un relais compromis). La cle PRIVEE reste cote PC
-// (tools/sign_ota.py) — JAMAIS dans le firmware.
-// Chaîne VIDE ("") = vérification désactivée : "flash <len>" (CRC seul) reste
+// (tools/sign_ota.py) â€” JAMAIS dans le firmware.
+// ChaÃ®ne VIDE ("") = vÃ©rification dÃ©sactivÃ©e : "flash <len>" (CRC seul) reste
 // disponible et "flashs" repond "err no_key".
-// *** CECI EST LA CLE DE DEVELOPPEMENT DU CHANTIER q-otasign — A REMPLACER
+// *** CECI EST LA CLE DE DEVELOPPEMENT DU CHANTIER q-otasign â€” A REMPLACER
 //     PAR LA CLE PUBLIQUE DE PROD AVANT DEPLOIEMENT (tools/sign_ota.py --keygen) ***
 #ifndef OTA_ED25519_PUB
 #define OTA_ED25519_PUB "883ff083efdf732e30df6ccc4e49c6b8115fee5613b15a5a85bdac64c733edf4"
@@ -177,8 +177,8 @@ typedef struct { uint32_t magic, len, crc, pad; } ota_meta_t;
 // Active la signature compile-time (sizeof("")-1 == 0 -> 0) ; quand 0, le code
 // Ed25519 est elimine au link (gc-sections) et "flash" reste utilisable.
 #define OTA_SIG_ENABLED ((int)(sizeof(OTA_ED25519_PUB) - 1) == 64)
-// "flash" non signé autorise quand meme si cle définie ? (defaut 0 = refusé,
-// "err need_sign") — persistable via "set ota_allow_unsigned 0|1" (cfgstore, CFG_VERSION=2).
+// "flash" non signÃ© autorise quand meme si cle dÃ©finie ? (defaut 0 = refusÃ©,
+// "err need_sign") â€” persistable via "set ota_allow_unsigned 0|1" (cfgstore, CFG_VERSION=2).
 #define CFG_OTA_ALLOW_UNSIGNED_DEF 0
 
 // 0 = logs verbeux off (RX:, alive, scan par AP) : chaque printf peut bloquer

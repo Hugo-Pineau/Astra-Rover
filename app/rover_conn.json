@@ -1,0 +1,17 @@
+{
+  "actif": "tailnet",
+  "profils": {
+    "local": {
+      "host": "",
+      "port": 4242
+    },
+    "relais": {
+      "host": "",
+      "port": 4242
+    },
+    "tailnet": {
+      "host": "10.194.178.52",
+      "port": 4242
+    }
+  }
+}

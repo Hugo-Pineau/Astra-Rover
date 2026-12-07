@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0f1420">
-<title>AstraRover — Télécommande</title>
+<title>AstraRover â€” TÃ©lÃ©commande</title>
 <style>
   :root{
     --bg:#0f1420; --panel:#171e2e; --panel2:#1e2739; --line:#2a3550;
@@ -48,7 +48,7 @@
   }
   .card h2{margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:1.2px; color:var(--dim); font-weight:700;}
 
-  /* ---- réglages connexion ---- */
+  /* ---- rÃ©glages connexion ---- */
   #settings{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
   #settings label{display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--dim);}
   #settings input{
@@ -62,7 +62,7 @@
   }
   #btnSave:active{transform:scale(.98);}
 
-  /* ---- télémétrie ---- */
+  /* ---- tÃ©lÃ©mÃ©trie ---- */
   #telemetry{display:grid; grid-template-columns:repeat(4,1fr); gap:8px;}
   .gauge{
     background:var(--bg); border:1px solid var(--line); border-radius:12px;
@@ -146,7 +146,7 @@
 </header>
 
 <main>
-  <!-- Réglages : IP + token, persistés en localStorage -->
+  <!-- RÃ©glages : IP + token, persistÃ©s en localStorage -->
   <section class="card" id="cfgCard">
     <h2>Connexion au rover</h2>
     <div id="settings">
@@ -154,22 +154,22 @@
         <input id="ip" inputmode="text" placeholder="192.168.1.59" autocomplete="off">
       </label>
       <label>Token d'authentification
-        <input id="token" type="password" placeholder="ASTRA-…" autocomplete="off">
+        <input id="token" type="password" placeholder="ASTRA-â€¦" autocomplete="off">
       </label>
       <button id="btnSave">Enregistrer &amp; connecter</button>
     </div>
   </section>
 
-  <!-- Télémétrie -->
+  <!-- TÃ©lÃ©mÃ©trie -->
   <section class="card hidden" id="telCard">
-    <h2>Télémétrie</h2>
+    <h2>TÃ©lÃ©mÃ©trie</h2>
     <div id="telemetry">
-      <div class="gauge bat" id="gBat"><div class="v">–</div><div class="l">Batterie</div></div>
-      <div class="gauge rssi"><div class="v" id="gRssi">–</div><div class="l">WiFi dBm</div></div>
-      <div class="gauge"><div class="v" id="gMode">–</div><div class="l">Mode</div></div>
-      <div class="gauge"><div class="v" id="gFw">–</div><div class="l">Firmware</div></div>
+      <div class="gauge bat" id="gBat"><div class="v">â€“</div><div class="l">Batterie</div></div>
+      <div class="gauge rssi"><div class="v" id="gRssi">â€“</div><div class="l">WiFi dBm</div></div>
+      <div class="gauge"><div class="v" id="gMode">â€“</div><div class="l">Mode</div></div>
+      <div class="gauge"><div class="v" id="gFw">â€“</div><div class="l">Firmware</div></div>
     </div>
-    <div id="lockout">⚠ LOCKOUT — batterie critique ou tilt : mouvements bloqués</div>
+    <div id="lockout">âš  LOCKOUT â€” batterie critique ou tilt : mouvements bloquÃ©s</div>
   </section>
 
   <!-- Conduite -->
@@ -179,12 +179,12 @@
       <div id="stick"><div id="knob"></div></div>
       <div id="rotCol">
         <div class="rotBtns">
-          <button id="btnRotL" title="tourner à gauche">⟲</button>
-          <button id="btnRotR" title="tourner à droite">⟳</button>
+          <button id="btnRotL" title="tourner Ã  gauche">âŸ²</button>
+          <button id="btnRotR" title="tourner Ã  droite">âŸ³</button>
         </div>
         <div id="rotVal">rotation : 0</div>
         <div style="font-size:11px;color:var(--dim);text-align:center;">
-          vx <span id="vxVal">0</span> · vy <span id="vyVal">0</span>
+          vx <span id="vxVal">0</span> Â· vy <span id="vyVal">0</span>
         </div>
       </div>
     </div>
@@ -199,7 +199,7 @@
   </section>
 
   <!-- STOP -->
-  <button id="btnStop" class="hidden">■ STOP</button>
+  <button id="btnStop" class="hidden">â–  STOP</button>
 
   <!-- Log -->
   <section class="card hidden" id="logCard">
@@ -208,15 +208,15 @@
   </section>
 </main>
 
-<footer>AstraRover webapp — hébergée gratuitement sur GitHub Pages · protocole HTTP du rover (port 8080)</footer>
+<footer>AstraRover webapp â€” hÃ©bergÃ©e gratuitement sur GitHub Pages Â· protocole HTTP du rover (port 8080)</footer>
 
 <script>
 "use strict";
 /* ============================================================
-   AstraRover webapp — pilote le rover en HTTP (port 8080)
+   AstraRover webapp â€” pilote le rover en HTTP (port 8080)
    - token + IP en localStorage
    - joystick 2D -> /move?vx=&vy=&w= (envoi 20 Hz tant que actif)
-   - STOP géant -> /stop
+   - STOP gÃ©ant -> /stop
    - slider vitesse -> /speed?p=
    - polling /status.json -> batterie, RSSI, lockout
    ============================================================ */
@@ -234,7 +234,7 @@ function saveCfg(){
   localStorage.setItem("rover_ip", ipEl.value.trim());
   localStorage.setItem("rover_token", tokenEl.value.trim());
   base = "http://" + ipEl.value.trim() + ":8080";
-  log("Configuration enregistrée : " + base, "o");
+  log("Configuration enregistrÃ©e : " + base, "o");
   connect();
 }
 $("btnSave").addEventListener("click", saveCfg);
@@ -251,12 +251,12 @@ function log(msg, cls){
   while (logEl.children.length > 120) logEl.removeChild(logEl.firstChild);
 }
 
-/* ---------- connexion / visibilité ---------- */
+/* ---------- connexion / visibilitÃ© ---------- */
 const connEl = $("conn"), connTxt = $("connTxt");
 function setConn(ok){
   connected = ok;
   connEl.className = ok ? "ok" : "err";
-  connTxt.textContent = ok ? "connecté" : "hors ligne";
+  connTxt.textContent = ok ? "connectÃ©" : "hors ligne";
   document.querySelectorAll(".hidden").forEach(e => {
     if (e.id !== "cfgCard" && e.id !== "btnStop") e.classList.remove("hidden");
   });
@@ -280,10 +280,10 @@ async function connect(){
     if (s && s.ok) {
       setConn(true);
       applyStatus(s);
-      log("Connecté — fw " + s.fw + ", batterie " + (s.bat === null ? "?" : s.bat + " V"), "o");
+      log("ConnectÃ© â€” fw " + s.fw + ", batterie " + (s.bat === null ? "?" : s.bat + " V"), "o");
     } else {
       setConn(false);
-      log("Auth refusée ou rover injoignable (" + (s && s.err ? s.err : "?") + ")", "e");
+      log("Auth refusÃ©e ou rover injoignable (" + (s && s.err ? s.err : "?") + ")", "e");
     }
   } catch(e) {
     setConn(false);
@@ -295,16 +295,16 @@ function applyStatus(s){
   // batterie
   const g = $("gBat");
   g.classList.remove("low","mid");
-  if (s.bat === null || s.bat === undefined) g.querySelector(".v").textContent = "–";
+  if (s.bat === null || s.bat === undefined) g.querySelector(".v").textContent = "â€“";
   else {
     g.querySelector(".v").textContent = Number(s.bat).toFixed(1) + " V";
     if (s.bat < 6.4) g.classList.add("low"); else if (s.bat < 7.0) g.classList.add("mid");
   }
-  $("gRssi").textContent = (s.rssi && s.rssi < 0) ? s.rssi : "–";
-  $("gMode").textContent = s.mode || "–";
-  $("gFw").textContent = s.fw || "–";
+  $("gRssi").textContent = (s.rssi && s.rssi < 0) ? s.rssi : "â€“";
+  $("gMode").textContent = s.mode || "â€“";
+  $("gFw").textContent = s.fw || "â€“";
   $("lockout").classList.toggle("on", !!s.lockout);
-  // auto-stop si lockout (sécurité)
+  // auto-stop si lockout (sÃ©curitÃ©)
   if (s.lockout) sendStop();
 }
 
@@ -320,7 +320,7 @@ let rotHeld = 0;              // -1, 0, +1
 const stick = $("stick"), knob = $("knob");
 
 function stickSet(dx, dy){
-  // dx,dy en px par rapport au centre ; y inversé (haut = avant)
+  // dx,dy en px par rapport au centre ; y inversÃ© (haut = avant)
   const d = Math.hypot(dx, dy);
   const k = d > R ? R / d : 1;
   const nx = dx * k / R, ny = -dy * k / R;
@@ -340,7 +340,7 @@ function stickReset(){
   updateRot();
 }
 function updateRot(){
-  w = stickActive ? 0 : rotHeld * 60;   // rotation seulement si le stick est relâché
+  w = stickActive ? 0 : rotHeld * 60;   // rotation seulement si le stick est relÃ¢chÃ©
   $("rotVal").textContent = "rotation : " + w;
 }
 
@@ -378,20 +378,20 @@ function bindHold(id, dir){
 bindHold("btnRotL", -1);
 bindHold("btnRotR", +1);
 
-/* envoi des consignes à 20 Hz tant qu'il y a quelque chose à envoyer */
+/* envoi des consignes Ã  20 Hz tant qu'il y a quelque chose Ã  envoyer */
 let lastSent = {vx:999, vy:999, w:999};
 setInterval(async () => {
   if (!connected) return;
   const moving = stickActive || rotHeld !== 0;
-  if (!moving && lastSent.vx === 0 && lastSent.vy === 0 && lastSent.w === 0) return; // rien à faire
+  if (!moving && lastSent.vx === 0 && lastSent.vy === 0 && lastSent.w === 0) return; // rien Ã  faire
   if (!moving) { await sendStop(); return; }
-  if (vx === lastSent.vx && vy === lastSent.vy && w === lastSent.w) return; // dead-man : renvoie quand même périodiquement
+  if (vx === lastSent.vx && vy === lastSent.vy && w === lastSent.w) return; // dead-man : renvoie quand mÃªme pÃ©riodiquement
   const j = await api("/move", {vx: vx, vy: vy, w: w});
   if (j && j.ok) { lastSent = {vx, vy, w}; }
-  else if (j && j.err) log("move refusé : " + j.err, "e");
+  else if (j && j.err) log("move refusÃ© : " + j.err, "e");
 }, 50);
 
-/* dead-man : si plus de 600 ms sans envoi réussi et mouvement actif -> stop */
+/* dead-man : si plus de 600 ms sans envoi rÃ©ussi et mouvement actif -> stop */
 let lastMoveOk = 0;
 const origInterval = setInterval(async () => {
   if (!connected) return;
@@ -407,7 +407,7 @@ async function sendStop(){
 $("btnStop").addEventListener("click", async () => {
   stickReset(); rotHeld = 0; updateRot();
   const j = await sendStop();
-  log(j && j.ok ? "STOP envoyé" : "STOP : échec", j && j.ok ? "o" : "e");
+  log(j && j.ok ? "STOP envoyÃ©" : "STOP : Ã©chec", j && j.ok ? "o" : "e");
 });
 
 /* ---------- vitesse ---------- */
@@ -415,12 +415,12 @@ const speedEl = $("speed");
 speedEl.addEventListener("change", async () => {
   $("speedVal").textContent = speedEl.value + " %";
   const j = await api("/speed", {p: speedEl.value});
-  log("vitesse -> " + speedEl.value + " % " + (j && j.ok ? "OK" : "ÉCHEC"), j && j.ok ? "o" : "e");
+  log("vitesse -> " + speedEl.value + " % " + (j && j.ok ? "OK" : "Ã‰CHEC"), j && j.ok ? "o" : "e");
 });
 
 /* ---------- boot ---------- */
 if (ipEl.value && tokenEl.value) { saveCfg(); }
-else log("Renseigne l'IP du rover et le token, puis « Enregistrer & connecter ».");
+else log("Renseigne l'IP du rover et le token, puis Â« Enregistrer & connecter Â».");
 </script>
 </body>
 </html>

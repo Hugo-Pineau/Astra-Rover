@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # artefacts de build
 build*/**/*.uf2
 build*/**/*.bin
@@ -7,7 +8,7 @@ build*/**/*.map
 build*/
 **/__pycache__/
 *.pyc
-# secrets / clés — JAMAIS de push
+# secrets / clÃ©s â€” JAMAIS de push
 *.pem
 *.key
 *key*.pem
@@ -16,3 +17,23 @@ SK_HEX*
 secrets*
 ota_dev_key.txt
 *.bak
+=======
+# artefacts de build
+build*/**/*.uf2
+build*/**/*.bin
+build*/**/*.elf
+build*/**/*.o
+build*/**/*.map
+build*/
+**/__pycache__/
+*.pyc
+# secrets / clÃ©s â€” JAMAIS de push
+*.pem
+*.key
+*key*.pem
+SK_HEX*
+.env
+secrets*
+ota_dev_key.txt
+*.bak
+>>>>>>> f9053e0306bd135bc4ab2a811777117d8c86c7c8

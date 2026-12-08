@@ -59,7 +59,7 @@
   .kbd{font-family:var(--mono);font-size:11px;color:var(--dim);border:1px solid var(--border);border-radius:4px;padding:1px 6px}
   .right-col{display:flex;flex-direction:column;gap:10px;min-height:0}
   #minimap{width:100%;height:180px}
-  #console{flex:1;overflow:hidden;font-family:var(--mono);font-size:11px;line-height:1.55;display:flex;flex-direction:column-reverse;min-height:0}
+  #console{flex:1;overflow:hidden;font-family:var(--mono);font-size:13px;line-height:1.65;display:flex;flex-direction:column-reverse;min-height:0}
   #console div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .c-ok{color:var(--dim)} .c-warn{color:var(--warn)} .c-err{color:var(--danger)} .c-info{color:var(--info)}
   /* ===== mission ===== */
@@ -137,7 +137,8 @@
     <div class="tab" id="tab-dev" data-v="dev" style="display:none" title="onglet cachÃ© â€” 5 clics sur le logo ou 'd' Ã—3">ðŸ› ï¸ Dev/Test</div>
   </div>
   <div class="spacer"></div>
-  <div class="pill" id="conn-pill"><span class="dot" id="conn-dot"></span> <span id="conn-state">CONNECTÃ‰</span> 10.194.178.52 Â· tailnet Â· RTT <span id="h-rtt" class="mono">23</span> ms</div>
+  <div class="pill" id="conn-pill"><span class="dot" id="conn-dot"></span> <span id="conn-state" style="color:var(--danger)">DÃ‰CONNECTÃ‰ âš </span> Â· RTT <span id="h-rtt" class="mono">--</span> ms</div>
+  <button class="btn" id="btn-conn" style="padding:5px 12px">ðŸ”Œ Connecter</button>
   <button class="stop-btn" onclick="fakeStop()">â–  STOP</button>
 </header>
 
@@ -147,13 +148,13 @@
     <div class="gauges">
       <div class="panel" style="flex:1;display:flex;flex-direction:column;gap:10px">
         <h3>Jauges</h3>
-        <div class="gauge"><div class="lbl">ðŸ”‹ Batterie 2S</div><div class="val" id="g-bat">7,62 V</div><div class="bar"><i id="g-batbar" style="width:82%;background:var(--ok)"></i></div></div>
-        <div class="gauge"><div class="lbl">ðŸ“¶ RSSI WiFi/4G</div><div class="val" id="g-rssi">-52 dBm</div><div class="bar"><i id="g-rssibar" style="width:74%;background:var(--info)"></i></div></div>
-        <div class="gauge"><div class="lbl">â± Latence RTT</div><div class="val" id="g-rtt">23 ms</div><div class="bar"><i style="width:30%;background:var(--ok)"></i></div></div>
-        <div class="gauge"><div class="lbl">ðŸŒ¡ TempÃ©rature</div><div class="val" id="g-temp">41,2 Â°C</div></div>
-        <div class="gauge"><div class="lbl">ðŸ“ Inclinaison</div><div class="val" id="g-tilt">1,2Â°</div></div>
-        <div class="gauge"><div class="lbl">âš¡ Conso estimÃ©e</div><div class="val" id="g-conso">4,8 W</div></div>
-        <div class="gauge"><div class="lbl">â³ Autonomie estimÃ©e (ETA)</div><div class="val" id="g-eta" style="color:var(--ok)">1 h 24 min</div><div class="bar"><i id="g-etabar" style="width:70%;background:var(--ok)"></i></div></div>
+        <div class="gauge"><div class="lbl">ðŸ”‹ Batterie 2S</div><div class="val" id="g-bat">--</div><div class="bar"><i id="g-batbar" style="width:82%;background:var(--ok)"></i></div></div>
+        <div class="gauge"><div class="lbl">ðŸ“¶ RSSI WiFi/4G</div><div class="val" id="g-rssi">--</div><div class="bar"><i id="g-rssibar" style="width:74%;background:var(--info)"></i></div></div>
+        <div class="gauge"><div class="lbl">â± Latence RTT</div><div class="val" id="g-rtt">--</div><div class="bar"><i style="width:30%;background:var(--ok)"></i></div></div>
+        <div class="gauge"><div class="lbl">ðŸŒ¡ TempÃ©rature</div><div class="val" id="g-temp">--</div></div>
+        <div class="gauge"><div class="lbl">ðŸ“ Inclinaison</div><div class="val" id="g-tilt">--</div></div>
+        <div class="gauge"><div class="lbl">âš¡ Conso estimÃ©e</div><div class="val" id="g-conso">--</div></div>
+        <div class="gauge"><div class="lbl">â³ Autonomie estimÃ©e (ETA)</div><div class="val" id="g-eta">--</div><div class="bar"><i id="g-etabar" style="width:70%;background:var(--ok)"></i></div></div>
         <div class="gauge"><div class="lbl">Mode</div><div class="val" id="g-mode" style="color:var(--ok)">ðŸ•¹ MANUEL</div></div>
       </div>
     </div>
@@ -162,7 +163,7 @@
       <div class="panel" style="flex:1;display:flex;min-height:0;position:relative;padding:6px">
         <canvas id="video"></canvas>
         <div id="gl"></div>
-        <div id="gl-hud">ðŸ¥½ jumeau 3D Â· pose <span id="t-pose" class="mono">x=1,24 y=0,67 cap=127Â°</span> Â· roues <span id="t-roues">-412 -410 408 411</span> Â· tourelle <span id="t-tourelle">45Â°</span> Â· <span id="t-pts">12 480</span> pts Â· <span id="t-lat">180</span> ms</div>
+        <div id="gl-hud">ðŸ¥½ jumeau 3D Â· pose <span id="t-pose" class="mono">--</span> Â· roues <span id="t-roues">--</span> Â· tourelle <span id="t-tourelle">--</span> Â· <span id="t-pts">--</span> pts Â· <span id="t-lat">--</span> ms</div>
         <div id="gl-tools">
           <button id="tgl-fpv" class="on">ðŸŽ¥ FPV</button>
           <button id="tgl-3d">ðŸ¥½ 3D</button>
@@ -170,10 +171,10 @@
         </div>
         <div class="hud" id="hud">
           <div class="cross">âœ›</div>
-          <div class="tl">REC â— <span id="h-fps">15</span> fps Â· MJPEG push :9090</div>
+          <div class="tl">REC â— <span id="h-fps">--</span> fps Â· MJPEG push :9090</div>
           <div class="tr">â— LIVE</div>
-          <div class="bl">v=<span id="h-v">0,42</span> m/s Â· cap <span id="h-cap">127</span>Â° Â· dist obstacle <span id="h-dist">38</span> cm</div>
-          <div class="br">ODO x=<span id="h-x">1,24</span> y=<span id="h-y">0,67</span></div>
+          <div class="bl">v=<span id="h-v">--</span> m/s Â· cap <span id="h-cap">--</span>Â° Â· dist obstacle <span id="h-dist">--</span> cm</div>
+          <div class="br">ODO x=<span id="h-x">--</span> y=<span id="h-y">--</span></div>
         </div>
       </div>
       <div class="ctrl-bar">
@@ -221,15 +222,15 @@
     <div class="mission-panel">
       <div class="panel">
         <h3>ðŸš€ Mission en cours</h3>
-        <div style="font-size:16px;font-weight:700;margin-bottom:6px">EXPLORATION â€” Zone salon</div>
-        <div class="prog"><i id="m-prog" style="width:62%"></i></div>
-        <div style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--dim);margin:4px 0 8px">62 %</div>
-        <div class="mrow"><span>Surface couverte</span><b id="m-surf">7,3 mÂ²</b></div>
-        <div class="mrow"><span>DurÃ©e</span><b id="m-time">04:12</b></div>
-        <div class="mrow"><span>Obstacles Ã©vitÃ©s</span><b id="m-obs">3</b></div>
-        <div class="mrow"><span>Batterie prÃ©vue fin</span><b id="m-batend" style="color:var(--warn)">7,1 V âš  retour conseillÃ©</b></div>
-        <div class="mrow"><span>â³ Autonomie estimÃ©e</span><b id="m-eta">0 h 51 min</b></div>
-        <div class="mrow"><span>Prochaine action</span><b id="m-next" style="color:var(--info)">Â« avancer 1,2 m Â»</b></div>
+        <div style="font-size:16px;font-weight:700;margin-bottom:6px">â€” aucune mission en cours â€”</div>
+        <div class="prog"><i id="m-prog" style="width:0%"></i></div>
+        <div style="text-align:right;font-family:var(--mono);font-size:11px;color:var(--dim);margin:4px 0 8px">-- %</div>
+        <div class="mrow"><span>Surface couverte</span><b id="m-surf">--</b></div>
+        <div class="mrow"><span>DurÃ©e</span><b id="m-time">00:00</b></div>
+        <div class="mrow"><span>Obstacles Ã©vitÃ©s</span><b id="m-obs">0</b></div>
+        <div class="mrow"><span>Batterie prÃ©vue fin</span><b id="m-batend">--</b></div>
+        <div class="mrow"><span>â³ Autonomie estimÃ©e</span><b id="m-eta">--</b></div>
+        <div class="mrow"><span>Prochaine action</span><b id="m-next">â€”</b></div>
       </div>
       <div class="panel" style="display:flex;flex-direction:column;gap:6px">
         <h3>Commandes mission</h3>
@@ -242,7 +243,7 @@
       </div>
       <div class="panel" style="flex:1;min-height:80px">
         <h3>Log de dÃ©cision</h3>
-        <div id="mlog" style="font-family:var(--mono);font-size:11px;line-height:1.5;color:var(--dim)"></div>
+        <div id="mlog" style="font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--dim)"></div>
       </div>
     </div>
     </div>
@@ -251,19 +252,19 @@
       <div class="flotte-grid" id="flotte-grid">
         <div class="rover-card"><h4>ðŸ¤– ASTRA-1 (ce rover)</h4>
           <div class="mrow"><span>ðŸ“¶ distance BLE</span><b>â€”</b></div>
-          <div class="mrow"><span>ðŸ”‹ batterie</span><b id="fb0">7,62 V</b></div>
+          <div class="mrow"><span>ðŸ”‹ batterie</span><b id="fb0">--</b></div>
           <div class="mrow"><span>mission</span><b style="color:var(--ok)">ðŸ›¡ï¸ patrouille</b></div>
           <button class="btn primary" style="width:100%;margin-top:8px">ðŸŽ® ContrÃ´ler</button>
         </div>
         <div class="rover-card"><h4>ðŸ¤– ASTRA-2</h4>
           <div class="mrow"><span>ðŸ“¶ distance BLE</span><b>8 m</b></div>
-          <div class="mrow"><span>ðŸ”‹ batterie</span><b id="fb1" style="color:var(--warn)">6,92 V âš </b></div>
+          <div class="mrow"><span>ðŸ”‹ batterie</span><b id="fb1">--</b></div>
           <div class="mrow"><span>Ã©tat</span><b>â–  STOP</b></div>
           <button class="btn" style="width:100%;margin-top:8px">ðŸŽ® ContrÃ´ler</button>
         </div>
         <div class="rover-card"><h4>ðŸ¤– ASTRA-3</h4>
           <div class="mrow"><span>ðŸ“¶ distance BLE</span><b>25 m</b></div>
-          <div class="mrow"><span>ðŸ”‹ batterie</span><b id="fb2" style="color:var(--ok)">7,95 V</b></div>
+          <div class="mrow"><span>ðŸ”‹ batterie</span><b id="fb2">--</b></div>
           <div class="mrow"><span>mission</span><b style="color:var(--info)">ðŸ§­ exploration</b></div>
           <button class="btn" style="width:100%;margin-top:8px">ðŸŽ® ContrÃ´ler</button>
         </div>
@@ -274,7 +275,7 @@
       </div>
       <div class="panel">
         <h3>ðŸ“¡ Alertes reÃ§ues roverâ†”rover</h3>
-        <div id="fllog" class="mono" style="font-size:11px;line-height:1.6;color:var(--dim)"></div>
+        <div id="fllog" class="mono" style="font-size:12px;line-height:1.6;color:var(--dim)"></div>
       </div>
     </div>
 
@@ -318,7 +319,7 @@
   <section class="view" id="view-mobile">
     <div class="phone">
       <div class="notch"></div>
-      <div class="phone-status"><span>ðŸ¤– ASTRA-ROVER</span><span>ðŸ”‹ <span id="p-bat">7,62</span> V Â· ðŸ“¶ <span id="p-rssi">-52</span></span></div>
+      <div class="phone-status"><span>ðŸ¤– ASTRA-ROVER</span><span>ðŸ”‹ <span id="p-bat">--</span> V Â· ðŸ“¶ <span id="p-rssi">--</span></span></div>
       <div id="face">
         <div id="face-state">â— MOVING</div>
         <div class="eyes">
@@ -353,7 +354,7 @@
           <button class="btn" onclick="devSend('telemetry 1')">telemetry 1</button>
           <button class="btn danger" onclick="devSend('stop')">stop</button>
         </div>
-        <div id="dev-log" class="mono" style="font-size:11px;line-height:1.6;color:var(--dim);margin-top:8px;max-height:200px;overflow:auto"></div>
+        <div id="dev-log" class="mono" style="font-size:12px;line-height:1.6;color:var(--dim);margin-top:8px;max-height:200px;overflow:auto"></div>
       </div>
       <div class="panel">
         <h3>ðŸ§ª Simulations de panne</h3>
@@ -370,6 +371,11 @@
         <div id="dev-ping" class="mono" style="font-size:11px;color:var(--info);margin-top:8px"></div>
       </div>
       <div class="panel">
+        <h3>ðŸŒ Tailscale (PC hÃ´te)</h3>
+        <button class="btn primary" id="btn-ts" style="margin-top:8px;width:100%">ðŸ“¡ Ã‰tat Tailscale</button>
+        <pre id="dev-ts" class="mono" style="font-size:12px;color:var(--info);margin-top:8px;white-space:pre-wrap"></pre>
+      </div>
+      <div class="panel">
         <h3>â„¹ï¸ Infos build</h3>
         <div class="mono" style="font-size:11px;line-height:1.7;color:var(--dim);margin-top:8px">
           firmware : build 1415 Â· ota_code=0<br>
@@ -384,13 +390,14 @@
 <script>
 /* ================= Ã©tat fictif ================= */
 const S = {
-  bat: 7.62, rssi: -52, rtt: 23, temp: 41.2, tilt: 1.2, conso: 4.8,
-  v: 0.42, cap: 127, dist: 38, x: 1.24, y: 0.67, fps: 15,
-  prog: 62, surf: 7.3, tsec: 252, obs: 3,
-  stopped: false, sweep: 0, mapT: 0
+  bat: null, rssi: null, rtt: null, temp: null, tilt: null, conso: null,
+  v: 0, cap: null, dist: null, x: null, y: null, fps: null,
+  prog: 0, surf: 0, tsec: 0, obs: 0,
+  stopped: false, offline: true, sweep: 0, mapT: 0
 };
 const $ = id => document.getElementById(id);
 const fmt = (n,d=2) => n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const dash = v => (v === null || v === undefined || Number.isNaN(v)) ? '--' : fmt(v);
 
 /* ================= navigation ================= */
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
@@ -430,6 +437,31 @@ function unlockDev(){
     pushLogText('ðŸ› ï¸ onglet Dev/Test dÃ©verrouillÃ© (cachÃ© par dÃ©faut)', 'c-warn');
   }
 }
+/* bouton Ã‰tat Tailscale â€” via le pont (serveur local ou webview) */
+const btnTs = $('btn-ts');
+if (btnTs) btnTs.onclick = () => {
+  const out = $('dev-ts');
+  if (!window.astraApi){ if (out) out.textContent = 'â€” lancer via le serveur local (py app\\rover_app.py)'; return; }
+  if (out) out.textContent = 'â€¦ interrogation de tailscale status â€¦';
+  astraApi.tailscale().then(o => {
+    if (!o || o.erreur){ if (out) out.textContent = 'âš  ' + ((o && o.erreur) || 'indisponible'); return; }
+    const peers = (o.peers || []).map(p => (p.online ? 'ðŸŸ¢' : 'ðŸ”´') + ' ' + (p.name || '?') + ' ' + (p.ips || []).join(',' ) + (p.direct ? ' (direct)' : ' (DERP)')).join('\n');
+    if (out) out.textContent = 'backend: ' + o.backend + ' Â· moi: ' + ((o.moi || {}).name || '?') + ' ' + ((o.moi || {}).ips || []).join(',') + '\n' + (peers || '(aucun peer)') + '\nrover 10.194.178.52: ' + (o.ping_rover || '?');
+  }).catch(e => { if (out) out.textContent = 'âš  ' + e; });
+};
+/* bouton Connecter / DÃ©connecter â€” actif via le pont (serveur local ou webview) */
+const btnConn = $('btn-conn');
+if (btnConn) btnConn.onclick = () => {
+  if (!window.astraApi){ pushLogText('ðŸ”Œ connexion manuelle : lancer via le serveur local (py app\\rover_app.py)', 'c-warn'); return; }
+  if (window.astra && astra.live){
+    astraApi.disconnect().then(() => { astra.live = false; btnConn.textContent = 'ðŸ”Œ Connecter'; pushLogText('â» dÃ©connectÃ© du rover', 'c-warn'); });
+  } else {
+    astraApi.default_host().then(h => astraApi.connect(h, 4242, null)).then(r => {
+      if (r && r.ok){ astraApi.send('telemetry 1'); astra.live = true; btnConn.textContent = 'â» DÃ©connecter'; pushLogText('â— connectÃ© Ã  ' + r.host + ' (telemetry on)', 'c-ok'); }
+      else pushLogText('âš  connexion Ã©chouÃ©e: ' + JSON.stringify(r), 'c-err');
+    }).catch(e => pushLogText('âš  erreur: ' + e, 'c-err'));
+  }
+};
 /* bascule FPV / jumeau 3D dans le panneau central du cockpit */
 let view3d = false;
 function setView3d(on){
@@ -465,15 +497,29 @@ function devSend(cmd){
   const v = cmd || $('dev-cmd').value.trim(); if (!v) return;
   pushLogText('> ' + v, 'c-info');
   devLog('> ' + v, 'c-info');
-  const rep = { ping: 'pong Â· RTT ' + (20 + Math.round(Math.random()*10)) + ' ms', status: 'status uptime_s=3721 wifi=sta ssid=RoverPC ip=10.194.178.52 rssi=-52 bat=7,62 lockout=0', scan: 'pt 0 142 cm Â· pt 10 98 cm Â· â€¦ (19 pts)', dist: 'dist 38 cm', bat: 'bat 7,62 V', 'telemetry 1': 'ok telemetry on (50 ms)', stop: 'ok stop' }[v] || 'ok';
+  const rep = { ping: 'pong', stop: 'ok stop' }[v] || 'ok'; // rÃ©ponses rÃ©elles via le pont quand connectÃ©
   setTimeout(() => devLog('< ' + rep, 'c-ok'), 120);
 }
 $('dev-cmd').addEventListener('keydown', e => { if (e.key === 'Enter') devSend(); });
 function devPing(){
-  const vals = Array.from({length: 10}, () => 18 + Math.round(Math.random()*20));
-  const avg = Math.round(vals.reduce((a,b) => a+b, 0) / vals.length);
-  $('dev-ping').textContent = vals.join(' ') + ' ms â†’ moy ' + avg + ' Â· min ' + Math.min(...vals) + ' Â· max ' + Math.max(...vals);
-  devLog('ping Ã—10 â†’ moy ' + avg + ' ms', 'c-ok');
+  if (window.astra && astra.live){
+    const vals = [];
+    let done = 0;
+    for (let i = 0; i < 10; i++){
+      astra.cmd('ping', 2).then(() => { /* pong reÃ§u */ });
+      const t0 = Date.now();
+      astra.send('ping');
+      astra.cmd('ping', 2).then(() => { vals.push(Date.now() - t0); });
+    }
+    setTimeout(() => {
+      if (!vals.length){ $('dev-ping').textContent = 'aucun pong reÃ§u'; return; }
+      const avg = Math.round(vals.reduce((a,b) => a+b, 0) / vals.length);
+      $('dev-ping').textContent = vals.map(v => Math.round(v)).join(' ') + ' ms â†’ moy ' + avg + ' Â· min ' + Math.min(...vals) + ' Â· max ' + Math.max(...vals);
+    }, 2500);
+  } else {
+    $('dev-ping').textContent = 'â€” non connectÃ© (RTT rÃ©el dispo via /api/ping)';
+  }
+  devLog('ping Ã—10', 'c-ok');
 }
 function simOffline(){
   S.offline = true;
@@ -504,106 +550,37 @@ function sizeCanvas(c){
 window.addEventListener('resize', () => { ['video','minimap','radar','bigmap','flmap','gestes','c-bat','c-rssi','c-rtt','c-vit','c-tilt'].forEach(id => sizeCanvas($(id))); resizeGL(); });
 
 /* ================= console ================= */
-const logPool = [
-  ['tl ok Â· seq 4821 Â· vbat 7,62 V','c-ok'],
-  ['> move vx=42 vy=0 w=0','c-info'],
-  ['scan: 19 pts Â· min 24 cm @ 90Â°','c-ok'],
-  ['warn rssi faible (-78 dBm) â€” DERP actif','c-warn'],
-  ['err obstacle < 25 cm â€” arrÃªt moteur','c-err'],
-  ['odo: x=1,24 m y=0,67 m cap=127Â°','c-ok'],
-  ['warn bat_low 6,8 V atteint','c-warn'],
-  ['pong Â· RTT 23 ms Â· keepalive OK','c-ok'],
-  ['evt mission: avancer 1,2 m','c-info'],
-  ['macro "demo" chargÃ©e (flash)','c-ok'],
-];
-function pushLog(){
-  const [txt, cls] = logPool[Math.floor(Math.random()*logPool.length)];
-  const d = document.createElement('div');
-  d.className = cls;
-  d.textContent = new Date().toLocaleTimeString('fr-FR') + '  ' + txt;
-  const c = $('console'); c.prepend(d);
-  while (c.children.length > 40) c.lastChild.remove();
-}
+function pushLog(){ /* plus de logs de dÃ©mo */ }
 
 /* ================= vidÃ©o fake (bruit + balayage) ================= */
 function drawVideo(){
   const c = $('video'); if (!c.width) sizeCanvas(c);
-  const x = c.getContext('2d'), w = c.width, h = c.height;
-  const img = x.createImageData(w, h);
-  for (let i = 0; i < img.data.length; i += 4){
-    const n = Math.random()*38;
-    img.data[i] = 20+n; img.data[i+1] = 40+n; img.data[i+2] = 60+n*1.4; img.data[i+3] = 255;
-  }
-  x.putImageData(img, 0, 0);
-  // balayage lent type scÃ¨ne
-  x.fillStyle = 'rgba(56,189,248,0.05)';
-  const g = 90 + Math.sin(Date.now()/900)*70;
-  x.fillRect(0, g, w, h*0.35);
-  // scanlines
-  x.fillStyle = 'rgba(0,0,0,0.18)';
-  for (let y = 0; y < h; y += 3) x.fillRect(0, y, w, 1);
+  const x = c.getContext('2d');
+  x.fillStyle = '#05080C'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#F87171'; x.font = 'bold 15px monospace'; x.textAlign = 'center';
+  x.fillText('NO SIGNAL', c.width/2, c.height/2);
+  x.textAlign = 'left';
 }
 
 /* ================= radar / mini-carte ================= */
 function drawMap(c, big){
   const x = c.getContext('2d'), w = c.width, h = c.height;
   x.fillStyle = '#05080C'; x.fillRect(0, 0, w, h);
-  // grille
   x.strokeStyle = '#131c28'; x.lineWidth = 1;
   const step = big ? 40 : 24;
   for (let gx = 0; gx < w; gx += step){ x.beginPath(); x.moveTo(gx,0); x.lineTo(gx,h); x.stroke(); }
   for (let gy = 0; gy < h; gy += step){ x.beginPath(); x.moveTo(0,gy); x.lineTo(w,gy); x.stroke(); }
-  const cx = w/2, cy = h/2, scale = big ? 26 : 40; // px par mÃ¨tre
-  // base
-  x.fillStyle = '#FACC15'; x.font = '16px sans-serif';
-  x.fillText('â˜…', cx - S.x*0 - 8 - 60, cy + 60);
-  x.fillStyle = '#9CA3AF'; x.font = '9px monospace'; x.fillText('BASE', cx - 66, cy + 74);
-  // zone explorÃ©e (mission)
-  if (big){
-    x.fillStyle = 'rgba(74,222,128,0.07)';
-    x.beginPath(); x.arc(cx, cy, 120 + Math.sin(Date.now()/2000)*6, 0, 7); x.fill();
-    x.strokeStyle = 'rgba(74,222,128,0.5)'; x.setLineDash([5,5]);
-    x.beginPath(); x.arc(cx, cy, 150, 0, 7); x.stroke(); x.setLineDash([]);
-  }
-  // trajectoire
-  x.strokeStyle = 'rgba(56,189,248,0.7)'; x.lineWidth = 2; x.beginPath();
-  for (let i = 0; i < trail.length; i++){
-    const p = trail[i];
-    const px = cx + p.x*scale, py = cy - p.y*scale;
-    i ? x.lineTo(px,py) : x.moveTo(px,py);
-  }
-  x.stroke();
-  // rover
-  const rx = cx + S.x*scale, ry = cy - S.y*scale, a = -S.cap*Math.PI/180;
-  x.save(); x.translate(rx, ry); x.rotate(a);
-  x.fillStyle = S.stopped ? '#F87171' : '#4ADE80';
-  x.beginPath(); x.moveTo(10,0); x.lineTo(-7,-7); x.lineTo(-7,7); x.closePath(); x.fill();
-  x.restore();
-  // balayage radar
-  S.sweep += 0.06;
-  const grad = x.createConicGradient ? x.createConicGradient(S.sweep, rx, ry) : null;
-  if (grad){
-    grad.addColorStop(0, 'rgba(74,222,128,0.35)');
-    grad.addColorStop(0.12, 'rgba(74,222,128,0)');
-    grad.addColorStop(1, 'rgba(74,222,128,0)');
-    x.fillStyle = grad;
-    x.beginPath(); x.moveTo(rx,ry); x.arc(rx, ry, big?150:70, 0, 7); x.fill();
-  }
-  // Ã©chos obstacles (scan 19 pts simulÃ©s)
-  x.fillStyle = '#F87171';
-  for (let i = 0; i < 8; i++){
-    const ang = (i/8)*Math.PI*2 + S.sweep*0.5;
-    const d = (30 + (i*37)%120);
-    const ex = rx + Math.cos(ang)*d*(big?1:0.5), ey = ry + Math.sin(ang)*d*(big?1:0.5);
-    if (ex>0 && ex<w && ey>0 && ey<h){ x.beginPath(); x.arc(ex, ey, 2.5, 0, 7); x.fill(); }
-  }
-  // waypoints mission
-  if (big){
-    x.fillStyle = '#38BDF8'; x.font = '12px monospace';
-    [[1.8,1.2],[3.0,0.4],[2.2,-1.1]].forEach((p,i) => {
-      x.beginPath(); x.arc(cx+p[0]*scale, cy-p[1]*scale, 5, 0, 7); x.fill();
-      x.fillText('â‘ â‘¡â‘¢'[i], cx+p[0]*scale+8, cy-p[1]*scale+4);
-    });
+  const cx = w/2, cy = h/2;
+  x.fillStyle = '#FACC15'; x.font = '16px sans-serif'; x.fillText('â˜…', cx - 60, cy + 50);
+  x.fillStyle = '#9CA3AF'; x.font = '9px monospace'; x.fillText('BASE', cx - 66, cy + 62);
+  if (S.x !== null && S.cap !== null){
+    const sc = big ? 26 : 40, rx = cx + S.x*sc, ry = cy - S.y*sc, a = -S.cap*Math.PI/180;
+    x.save(); x.translate(rx, ry); x.rotate(a);
+    x.fillStyle = '#4ADE80';
+    x.beginPath(); x.moveTo(10,0); x.lineTo(-7,-7); x.lineTo(-7,7); x.closePath(); x.fill();
+    x.restore();
+  } else {
+    x.fillStyle = '#9CA3AF'; x.font = '12px monospace'; x.fillText('â€” en attente de connexion au rover â€”', 12, 20);
   }
 }
 const trail = [];
@@ -614,41 +591,12 @@ function drawRadar(){
   const x = c.getContext('2d'), w = c.width, h = c.height;
   const cx = w/2, cy = h - 12, R = Math.min(w/2 - 10, h - 26);
   x.fillStyle = '#05080C'; x.fillRect(0, 0, w, h);
-  // anneaux de portÃ©e (25 cm = seuil anti-collision en rouge)
   [['#F87171',25],['#1F2937',50],['#1F2937',100],['#1F2937',200]].forEach(([col,cm]) => {
     x.strokeStyle = col; x.lineWidth = cm === 25 ? 1.5 : 1;
     x.beginPath(); x.arc(cx, cy, R*cm/220, Math.PI, 2*Math.PI); x.stroke();
   });
-  x.fillStyle = '#9CA3AF'; x.font = '8px monospace';
-  x.fillText('25', cx + R*25/220 + 3, cy - R*25/220 + 3);
-  x.fillText('50', cx + R*50/220 + 3, cy - R*50/220 + 3);
-  x.fillText('200 cm', cx - R + 4, cy - R + 10);
-  // axe avant (0Â°)
-  x.strokeStyle = '#1F2937'; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx, cy - R); x.stroke();
-  // balayage du servo
-  S.rsweep = (S.rsweep || 0) + 0.08;
-  const a = Math.PI + (S.rsweep % Math.PI);
-  const grad = x.createRadialGradient(cx, cy, 0, cx, cy, R);
-  grad.addColorStop(0, 'rgba(74,222,128,0.30)'); grad.addColorStop(1, 'rgba(74,222,128,0)');
-  x.fillStyle = grad;
-  x.beginPath(); x.moveTo(cx, cy); x.arc(cx, cy, R, Math.PI, a); x.closePath(); x.fill();
-  x.strokeStyle = '#4ADE80'; x.lineWidth = 1.5;
-  x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + R*Math.cos(a), cy + R*Math.sin(a)); x.stroke();
-  // 19 points de scan (pt <angle> <cm>) â€” alimente aussi le HUD vidÃ©o (dist)
-  let minD = 999;
-  for (let i = 0; i < 19; i++){
-    const ang = -90 + i*(180/18);
-    const d = 24 + ((i*53 + Math.floor(S.rsweep*7)) % 176);
-    if (d < minD) minD = d;
-    const px = cx + Math.sin(ang*Math.PI/180) * R*d/220;
-    const py = cy - Math.cos(ang*Math.PI/180) * R*d/220;
-    x.fillStyle = d < 25 ? '#F87171' : d < 40 ? '#FACC15' : '#4ADE80';
-    x.beginPath(); x.arc(px, py, d < 25 ? 3.5 : 2.5, 0, 7); x.fill();
-  }
-  S.dist = minD;
-  x.fillStyle = minD < 25 ? '#F87171' : minD < 40 ? '#FACC15' : '#4ADE80';
-  x.font = 'bold 13px monospace';
-  x.fillText('min ' + minD + ' cm' + (minD < 25 ? ' â€” OBSTACLE !' : ''), 8, 14);
+  x.fillStyle = '#9CA3AF'; x.font = '11px monospace';
+  x.fillText('radar â€” aucun scan (donnÃ©es de dÃ©mo supprimÃ©es)', 8, 14);
 }
 
 /* ================= graphiques ================= */
@@ -732,92 +680,55 @@ function pushLogText(txt, cls){
 
 /* ================= boucles ================= */
 setInterval(() => { // tick lent : donnÃ©es
-  if (!S.stopped && !S.offline){
-    S.bat = Math.max(6.9, S.bat - 0.0004);
-    S.rssi = -52 + Math.round(Math.sin(Date.now()/5000)*6 + (Math.random()*4-2));
-    S.rtt = 20 + Math.round(Math.random()*12);
-    S.temp = 40 + Math.sin(Date.now()/8000)*2 + Math.random();
-    S.tilt = Math.abs(Math.sin(Date.now()/3000))*3;
-    S.v = 0.3 + Math.random()*0.25;
-    S.cap = (S.cap + 2) % 360;
-    S.dist = 24 + Math.round(Math.random()*60);
-    S.x = +(S.x + Math.sin(S.cap*Math.PI/180)*0.01).toFixed(2);
-    S.y = +(S.y + Math.cos(S.cap*Math.PI/180)*0.01).toFixed(2);
-    S.fps = 14 + Math.round(Math.random()*3);
-    S.prog = Math.min(100, S.prog + 0.05);
-    S.surf = +(S.surf + 0.004).toFixed(1);
-    S.tsec++;
-    trail.push({x:S.x, y:S.y}); if (trail.length > 120) trail.shift();
-    // historique graphiques
-    hist.bat.push(S.bat); hist.rssi.push(S.rssi); hist.rtt.push(S.rtt);
-    hist.vit.push(S.v); hist.tilt.push(S.tilt);
-    Object.values(hist).forEach(a => { if (a.length > 120) a.shift(); });
-  }
   // header + jauges
-  $('h-rtt').textContent = S.rtt;
-  const off = !!S.offline;
+  $('h-rtt').textContent = dash(S.rtt);
+  const off = S.offline === undefined ? !(window.astra && window.astra.live) : !!S.offline;
   $('conn-state').textContent = off ? 'DÃ‰CONNECTÃ‰ âš ' : 'CONNECTÃ‰';
   $('conn-state').style.color = off ? 'var(--danger)' : '';
   $('conn-dot').style.background = off ? 'var(--danger)' : '';
   $('conn-dot').style.boxShadow = off ? '0 0 6px var(--danger)' : '';
-  $('g-bat').textContent = fmt(S.bat) + ' V';
-  const pct = Math.max(0, Math.min(100, (S.bat - 6.0) / 2.4 * 100));
+  $('g-bat').textContent = dash(S.bat) + ' V';
+  const pct = S.bat === null ? 0 : Math.max(0, Math.min(100, (S.bat - 6.0) / 2.4 * 100));
   $('g-batbar').style.width = pct + '%';
   $('g-batbar').style.background = pct < 25 ? 'var(--danger)' : pct < 45 ? 'var(--warn)' : 'var(--ok)';
   // ---- module AUTONOMIE : ETA = Ã©nergie restante 2S (~11 Wh utiles) / conso moyenne ----
-  const conso = 4 + S.v*3;
-  const etaH = (pct/100 * 11) / conso;
-  const eh = Math.floor(etaH), em = Math.floor((etaH - eh)*60);
-  $('g-eta').textContent = eh + ' h ' + String(em).padStart(2,'0') + ' min';
+  const conso = null;
+  const etaH = (S.bat === null) ? null : (pct/100 * 11) / 5;
+  const eh = etaH === null ? 0 : Math.floor(etaH), em = etaH === null ? 0 : Math.floor((etaH - eh)*60);
+  $('g-eta').textContent = etaH === null ? '--' : eh + ' h ' + String(em).padStart(2,'0') + ' min';
   $('g-etabar').style.width = pct + '%';
   const etaCol = pct < 25 ? 'var(--danger)' : pct < 45 ? 'var(--warn)' : 'var(--ok)';
   $('g-etabar').style.background = etaCol;
   $('g-eta').style.color = etaCol;
-  const metaH = etaH * 0.75; // mission autonome = conso plus Ã©levÃ©e
-  $('m-eta').textContent = Math.floor(metaH) + ' h ' + String(Math.floor((metaH % 1)*60)).padStart(2,'0') + ' min';
-  $('g-rssi').textContent = S.rssi + ' dBm';
-  $('g-rssibar').style.width = Math.max(5, 100 + (S.rssi + 90)) + '%';
-  $('g-rssibar').style.background = S.rssi < -75 ? 'var(--danger)' : S.rssi < -65 ? 'var(--warn)' : 'var(--info)';
-  $('g-rtt').textContent = S.rtt + ' ms';
-  $('g-temp').textContent = fmt(S.temp,1) + ' Â°C';
-  $('g-tilt').textContent = fmt(S.tilt,1) + 'Â°';
-  $('g-conso').textContent = fmt(4 + S.v*3,1) + ' W';
-  $('h-fps').textContent = S.fps; $('h-v').textContent = fmt(S.v); $('h-cap').textContent = Math.round(S.cap);
-  $('h-dist').textContent = S.dist; $('h-x').textContent = fmt(S.x); $('h-y').textContent = fmt(S.y);
-  $('p-bat').textContent = fmt(S.bat); $('p-rssi').textContent = S.rssi;
+  const metaH = etaH === null ? null : etaH * 0.75;
+  $('m-eta').textContent = metaH === null ? '--' : Math.floor(metaH) + ' h ' + String(Math.floor((metaH % 1)*60)).padStart(2,'0') + ' min';
+  $('g-rssi').textContent = dash(S.rssi) + ' dBm';
+  $('g-rssibar').style.width = (S.rssi === null ? 5 : Math.max(5, 100 + (S.rssi + 90))) + '%';
+  $('g-rssibar').style.background = S.rssi === null ? 'var(--info)' : S.rssi < -75 ? 'var(--danger)' : S.rssi < -65 ? 'var(--warn)' : 'var(--info)';
+  $('g-rtt').textContent = dash(S.rtt) + ' ms';
+  $('g-temp').textContent = dash(S.temp,1) + ' Â°C';
+  $('g-tilt').textContent = dash(S.tilt,1) + 'Â°';
+  $('g-conso').textContent = '--';
+  $('h-fps').textContent = dash(S.fps); $('h-v').textContent = dash(S.v); $('h-cap').textContent = (S.cap === null ? '--' : Math.round(S.cap));
+  $('h-dist').textContent = dash(S.dist); $('h-x').textContent = dash(S.x); $('h-y').textContent = dash(S.y);
+  $('p-bat').textContent = dash(S.bat); $('p-rssi').textContent = dash(S.rssi);
   // mission
   $('m-prog').style.width = S.prog + '%';
-  $('m-surf').textContent = fmt(S.surf,1) + ' mÂ²';
+  $('m-surf').textContent = dash(S.surf,1) + ' mÂ²';
   $('m-time').textContent = String(Math.floor(S.tsec/60)).padStart(2,'0') + ':' + String(S.tsec%60).padStart(2,'0');
-  $('m-batend').textContent = fmt(S.bat - 0.4) + ' V âš  retour conseillÃ©';
+  $('m-batend').textContent = S.bat === null ? '--' : dash(S.bat - 0.4) + ' V';
   $('m-batend').style.color = 'var(--warn)';
-  const nexts = ['Â« avancer 1,2 m Â»','Â« tourner Ã  droite 90Â° Â»','Â« scan 360Â° Â»','Â« contourner obstacle Â»'];
-  $('m-next').textContent = nexts[Math.floor(Date.now()/4000) % nexts.length];
+  $('m-next').textContent = 'â€”';
   // jumeau 3D (panneau latÃ©ral)
-  $('t-pose').textContent = 'x=' + fmt(S.x) + ' y=' + fmt(S.y) + ' cap=' + Math.round(S.cap) + 'Â°';
-  $('t-roues').textContent = [-412,-410,408,411].map(v => v + Math.round(Math.sin(Date.now()/300)*30)).join(' ');
-  $('t-tourelle').textContent = Math.round(Math.sin(Date.now()/2000)*60) + 'Â°';
-  $('t-pts').textContent = (12000 + Math.round(Math.sin(Date.now()/1500)*800)).toLocaleString('fr-FR');
-  $('t-lat').textContent = (150 + Math.round(Math.random()*60)) + ' ms';
+  $('t-pose').textContent = 'x=' + dash(S.x) + ' y=' + dash(S.y) + ' cap=' + (S.cap === null ? '--' : Math.round(S.cap)) + 'Â°';
+  $('t-roues').textContent = (S.roues ? S.roues.join(' ') : '--');
+  $('t-tourelle').textContent = '--';
+  $('t-pts').textContent = '--';
+  $('t-lat').textContent = '--';
   // flotte
-  $('fb0').textContent = fmt(S.bat) + ' V';
-  $('fb1').textContent = fmt(6.92 + Math.random()*0.02, 2) + ' V âš ';
-  $('fb2').textContent = fmt(7.95 - Math.random()*0.02, 2) + ' V';
-  if (Math.random() < 0.25){
-    const fl = $('fllog'); if (fl){
-      const d = document.createElement('div');
-      d.textContent = new Date().toLocaleTimeString('fr-FR') + '  ' + fllogPool[Math.floor(Math.random()*fllogPool.length)];
-      fl.prepend(d); while (fl.children.length > 10) fl.lastChild.remove();
-    }
-  }
-  // mission log
-  if (Math.random() < 0.3){
-    const ml = $('mlog');
-    const d = document.createElement('div');
-    d.textContent = '[' + String(Math.floor(S.tsec/60)).padStart(2,'0') + ':' + String(S.tsec%60).padStart(2,'0') + '] ' + nexts[Math.floor(Math.random()*nexts.length)] + ' â€” OK';
-    ml.prepend(d); while (ml.children.length > 12) ml.lastChild.remove();
-  }
-  pushLog();
+  $('fb0').textContent = dash(S.bat) + ' V';
+  $('fb1').textContent = '--';
+  $('fb2').textContent = '--';
 }, 1000);
 
 setInterval(() => { // tick rapide : rendu
@@ -845,7 +756,7 @@ const FLEET = [
   {id:'ASTRA-2', x:1.9,  y:-1.1, col:'#FACC15'},
   {id:'ASTRA-3', x:0.5,  y:2.3,  col:'#38BDF8'},
 ];
-const fllogPool = ['ASTRA-2 â†’ warn bat_low 6,92 V','ASTRA-3 â†’ evt mouvement dÃ©tectÃ© (diff image)','ASTRA-1 â†’ position partagÃ©e (x,y,cap)','flotte â†’ carte reÃ§ue de ASTRA-2 (42 pts)','ASTRA-3 â†’ scan radar partagÃ© (19 pts)'];
+/* plus d'alertes fictives : les vraies arrivent via SSE/onLine */
 function drawFlotte(){
   const c = $('flmap'); if (!c.width || c.width < 200) sizeCanvas(c);
   const x = c.getContext('2d'), w = c.width, h = c.height;
@@ -923,7 +834,8 @@ function init3D(){
   scene.add(new THREE.GridHelper(20, 40, 0x1F2937, 0x131c28));
   // nuage de points live (SLAM simulÃ©)
   const N = 12000, pos = new Float32Array(N*3);
-  for (let i = 0; i < N; i++){ pos[i*3]=(Math.random()-0.5)*9; pos[i*3+1]=Math.random()*3.2; pos[i*3+2]=(Math.random()-0.5)*9; }
+  // nuage de points : VIDE tant que pas de vraie reconstruction SLAM (pas de faux points)
+  for (let i = 0; i < N; i++){ pos[i*3]=0; pos[i*3+1]=-1; pos[i*3+2]=0; } // hors champ, invisible sous le sol
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const pts = new THREE.Points(geo, new THREE.PointsMaterial({color:0x4ADE80, size:0.025}));
@@ -994,12 +906,8 @@ function render3D(){
 
 /* init */
 ['video','minimap','radar','bigmap','c-bat','c-rssi','c-rtt','c-vit','c-tilt'].forEach(id => sizeCanvas($(id)));
-for (let i = 0; i < 60; i++){ // prÃ©-remplir historique + trajectoire
-  hist.bat.push(7.9 - i*0.005); hist.rssi.push(-52 + Math.sin(i/5)*5);
-  hist.rtt.push(23 + Math.sin(i/3)*6); hist.vit.push(0.4 + Math.sin(i/4)*0.2); hist.tilt.push(Math.abs(Math.sin(i/7))*2);
-  trail.push({x: 1.24 - Math.sin(i/10)*0.3, y: 0.67 - i*0.004});
-}
-for (let i = 0; i < 12; i++) pushLog();
+
+
 $('dev-three').textContent = typeof THREE !== 'undefined' ? 'r' + THREE.REVISION + ' (CDN ok)' : 'CDN indisponible (offline)';
 </script>
 </body>

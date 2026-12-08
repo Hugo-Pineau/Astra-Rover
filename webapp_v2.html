@@ -51,6 +51,8 @@
   .hud .tr{position:absolute;top:8px;left:50%;transform:translateX(-50%);font-size:11px;color:var(--danger)}
   .hud .bl{position:absolute;bottom:8px;left:10px;font-size:11px}
   .hud .br{position:absolute;bottom:8px;right:10px;font-size:11px;color:var(--info)}
+  .hud .lk{position:absolute;top:8px;right:10px;font-size:11px;color:var(--info)}   /* type de lien : direct / relais DERP */
+  .hud .pc{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--dim)}  /* preset actif + seuil watchdog */
   .ctrl-bar{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px}
   .seg{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
   .seg button{background:var(--panel2);color:var(--dim);border:none;padding:6px 12px;cursor:pointer;font-size:12px}
@@ -173,8 +175,10 @@
           <div class="cross">âœ›</div>
           <div class="tl">REC â— <span id="h-fps">--</span> fps Â· MJPEG push :9090</div>
           <div class="tr">â— LIVE</div>
-          <div class="bl">v=<span id="h-v">--</span> m/s Â· cap <span id="h-cap">--</span>Â° Â· dist obstacle <span id="h-dist">--</span> cm</div>
+          <div class="lk" id="h-link">ðŸ”— â€”</div>
+          <div class="bl">v=<span id="h-v">--</span> m/s Â· cap <span id="h-cap">--</span>Â° Â· dist obstacle <span id="h-dist">--</span> cm Â· frame <span id="h-age">--</span> ms</div>
           <div class="br">ODO x=<span id="h-x">--</span> y=<span id="h-y">--</span></div>
+          <div class="pc" id="h-preset">preset auto Â· watchdog 4 s direct / 10 s relais</div>
         </div>
       </div>
       <div class="ctrl-bar">
@@ -371,6 +375,11 @@
         <div id="dev-ping" class="mono" style="font-size:11px;color:var(--info);margin-top:8px"></div>
       </div>
       <div class="panel">
+        <h3>ðŸŒ Tailscale (PC hÃ´te)</h3>
+        <button class="btn primary" id="btn-ts" style="margin-top:8px;width:100%">ðŸ“¡ Ã‰tat Tailscale</button>
+        <pre id="dev-ts" class="mono" style="font-size:12px;color:var(--info);margin-top:8px;white-space:pre-wrap"></pre>
+      </div>
+      <div class="panel">
         <h3>â„¹ï¸ Infos build</h3>
         <div class="mono" style="font-size:11px;line-height:1.7;color:var(--dim);margin-top:8px">
           firmware : build 1415 Â· ota_code=0<br>
@@ -432,6 +441,18 @@ function unlockDev(){
     pushLogText('ðŸ› ï¸ onglet Dev/Test dÃ©verrouillÃ© (cachÃ© par dÃ©faut)', 'c-warn');
   }
 }
+/* bouton Ã‰tat Tailscale â€” via le pont (serveur local ou webview) */
+const btnTs = $('btn-ts');
+if (btnTs) btnTs.onclick = () => {
+  const out = $('dev-ts');
+  if (!window.astraApi){ if (out) out.textContent = 'â€” lancer via le serveur local (py app\\rover_app.py)'; return; }
+  if (out) out.textContent = 'â€¦ interrogation de tailscale status â€¦';
+  astraApi.tailscale().then(o => {
+    if (!o || o.erreur){ if (out) out.textContent = 'âš  ' + ((o && o.erreur) || 'indisponible'); return; }
+    const peers = (o.peers || []).map(p => (p.online ? 'ðŸŸ¢' : 'ðŸ”´') + ' ' + (p.name || '?') + ' ' + (p.ips || []).join(',' ) + (p.direct ? ' (direct)' : ' (DERP)')).join('\n');
+    if (out) out.textContent = 'backend: ' + o.backend + ' Â· moi: ' + ((o.moi || {}).name || '?') + ' ' + ((o.moi || {}).ips || []).join(',') + '\n' + (peers || '(aucun peer)') + '\nrover 10.194.178.52: ' + (o.ping_rover || '?');
+  }).catch(e => { if (out) out.textContent = 'âš  ' + e; });
+};
 /* bouton Connecter / DÃ©connecter â€” actif via le pont (serveur local ou webview) */
 const btnConn = $('btn-conn');
 if (btnConn) btnConn.onclick = () => {
@@ -659,6 +680,7 @@ function pushLogText(txt, cls){
   const d = document.createElement('div'); d.className = cls;
   d.textContent = new Date().toLocaleTimeString('fr-FR') + '  ' + txt;
   const c = $('console'); c.prepend(d);
+  while (c.children.length > 120) c.removeChild(c.lastChild);   // console bornÃ©e : pas de ralentissement aprÃ¨s des heures
 }
 
 /* ================= boucles ================= */
@@ -694,6 +716,9 @@ setInterval(() => { // tick lent : donnÃ©es
   $('g-conso').textContent = '--';
   $('h-fps').textContent = dash(S.fps); $('h-v').textContent = dash(S.v); $('h-cap').textContent = (S.cap === null ? '--' : Math.round(S.cap));
   $('h-dist').textContent = dash(S.dist); $('h-x').textContent = dash(S.x); $('h-y').textContent = dash(S.y);
+  // HUD v3 : type de lien (rempli par le pont via window.astra.link) + Ã¢ge de la derniÃ¨re frame vidÃ©o
+  const lk = $('h-link'); if (lk) lk.textContent = 'ðŸ”— ' + ((window.astra && astra.link) ? astra.link.txt : 'â€”');
+  const ag = $('h-age'); if (ag) ag.textContent = (S.frameAge === undefined || S.frameAge === null) ? '--' : Math.round(S.frameAge);
   $('p-bat').textContent = dash(S.bat); $('p-rssi').textContent = dash(S.rssi);
   // mission
   $('m-prog').style.width = S.prog + '%';

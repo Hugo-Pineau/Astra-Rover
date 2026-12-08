@@ -10,6 +10,24 @@
 
 ---
 
+## 0bis. ðŸ“Œ Changements v3 â€” scan vidÃ©o (audit massif pipeline camÃ©ra, 4 sous-sessions deepseek/glm)
+
+Retours intÃ©grÃ©s au schÃ©ma + Ã  la maquette (`mockup_interface.html` = `webapp_v2.html`, octet-pour-octet identiques) :
+
+| Recommandation du scan | OÃ¹ dans ce schÃ©ma / la maquette |
+|---|---|
+| **HUD lien direct vs relais DERP** (depuis `CurAddr` Tailscale) + *last seen* du peer | Nouveau widget HUD **haut-droite du panneau FPV** (`#h-link` : `ðŸ”— direct <addr>` / `ðŸ”— relai DERP "par"` / `ðŸ”— tÃ©lÃ©phone hors ligne`), rempli en live par le pont |
+| **Seuil de watchdog adaptatif affichÃ©** (4 s en direct / 10 s en relais) | Caption fixe sous le HUD (`#h-preset` : `preset auto Â· watchdog 4 s direct / 10 s relais`) |
+| **Presets vidÃ©o dynamiques** `full` 1280Ã—720 q80 / `hd` 640Ã—480 q75 / `sd` 320Ã—240 q55 / `relaysd` 480Ã—270 qâ€¦ @ 8â€“12 fps, avec **auto-downgrade** si stall en DERP et **remontÃ©e aprÃ¨s 30 s stables** | Preset actif affichÃ© dans le panneau FPV (`#h-preset`) ; sÃ©lection par commande Dev/Test (`pull full\|hd\|sd\|relaysd`) et auto au lancement (direct â†’ `full`, relais â†’ `relaysd`/`relayhd`) |
+| **Panneau FPV honnÃªte** : NO SIGNAL seulement si vraiment aucune frame (204 + Ã¢ge > 3 s) ; **fps comptÃ© au dÃ©codage** ; **Ã¢ge de la derniÃ¨re frame** affichÃ© (`X-Frame-Age-Ms`) | HUD bas-gauche complÃ©tÃ© : `â€¦ Â· frame <Ã¢ge> ms` (`#h-age`) ; pastille `â— LIVE` / `â—‹ NO SIGNAL` selon flux rÃ©el |
+| **Mode `/stream.mjpg`** (multipart/x-mixed-replace servi par le PC, `<img src>` direct) en remplacement du polling `/frame.jpg` Ã  15 Hz â†’ latence = 1 frame, zÃ©ro polling | Double mode dans PC-1 : **pull direct** (tÃ©lÃ©phone â†’ navigateur) ou **push stream** (tÃ©lÃ©phone â†’ PC :9090 â†’ `/stream.mjpg`) ; pastille Â« push :9090 actif Â» vs Â« pull direct Â» dans le HUD |
+| **Diagnostics exposÃ©s** : `/api/video_state` (PushReader vivant, seq, fps, Ã¢ge de frame), `/api/log`, `/api/tailscale` **cachÃ© en arriÃ¨re-plan** (rÃ©ponse < 100 ms, jamais bloquant) | Onglet ðŸ› ï¸ Dev/Test : pastilles d'Ã©tat vidÃ©o + lien + console de logs rÃ©els |
+| **Console bornÃ©e Ã  120 lignes** (Ã©vite le ralentissement aprÃ¨s des heures) | `pushLogText()` de la maquette coupe Ã  120 entrÃ©es |
+
+> Corrections d'audit dÃ©jÃ  actÃ©es cÃ´tÃ© code (hors pÃ©rimÃ¨tre de ce doc) : cache Tailscale non bloquant, ordre des candidats rÃ©seau (CurAddr direct d'abord, IPv6 entre crochets, IPs Tailscale, fallback LAN), failover multi-adresses + watchdog anti-stall, service foreground camÃ©ra Android (`CamService`, `foregroundServiceType=camera`), keepAlive + `tcpNoDelay` sur les sockets MJPEG, `?w=&h=&q=&fps=` rÃ©glables sur l'URL du flux, watchdog camÃ©ra (restart si 0 frame > 3 s), headers CORS + preflight OPTIONS sur :8081.
+
+---
+
 ## 0. ðŸ“Œ Changements v2 â€” intÃ©gration roadmap objectifs #12â€“#19
 
 | Ajout (roadmap) | OÃ¹ dans ce schÃ©ma |
@@ -470,17 +488,3 @@ IP rover + token + profil (local/tailnet) + test connexion Â· PUSH vidÃ©o (I
 |---|---|---|---|
 | I1 | **ðŸŒ™ Mode nuit automatique** | Selon l'heure ou un capteur de luminositÃ© du PC/tÃ©lÃ©phone, bascule en thÃ¨me Â« haute visibilitÃ© Â» (fond noir pur, STOP encore plus gros, jauges en couleurs vives) et baisse la luminositÃ© de l'Ã©cran du tÃ©lÃ©phone-tÃªte pour rouler de nuit. | 100 % logiciel (UI). |
 | I2 | **ðŸ¤– Astra Copilot â€” assistant IA intÃ©grÃ©** | Panneau latÃ©ral qui rÃ©sume les alertes en langage clair (Â« Batterie Ã  6,5 V : branche le chargeur ou lance Retour base Â»), explique chaque `err â€¦`, propose la prochaine action, et rÃ©pond Ã  des questions vocales/texte sur l'Ã©tat du rover. | LLM lÃ©ger embarquÃ© ou API distante cÃ´tÃ© PC ; donnÃ©es = flux tÃ©lÃ©mÃ©trie. |
-| I3 | **ðŸŽ¬ Replay 3D de mission** | Chaque mission enregistre blackbox + odomÃ©trie + scans ; on rejoue la mission dans la vue 3D avec une timeline (scrubber, vitesse Ã—0,5â€“Ã—8), comme un Â« flight replay Â» de drone. Parfait pour la dÃ©mo/compÃ©ition (Ph.4). | PC + donnÃ©es existantes (`log`, `odo`, `scan`). |
-| I4 | **ðŸ”® Alertes proactives prÃ©dictives** | Â« Retour base conseillÃ© dans 3 min 40 s Â» (calcul conso moyenne vs capacitÃ© 2S), Â« Lien 4G dÃ©gradÃ©, DERP actif : latence +120 ms Â», Â« Obstacle frÃ©quent dans cette direction Â». | Algorithme simple sur historique tÃ©lÃ©mÃ©trie (moyennes glissantes). |
-| I5 | **ðŸŽ¨ Personnalisation du visage du robot** | Boutique de thÃ¨mes de visage (yeux, bouche, couleurs, animations), voix/sons custom, et **expressions dÃ©clenchÃ©es par Ã©vÃ©nements** (ex: grand sourire quand la mission rÃ©ussit, sourcil froncÃ© en exploration). Le visage devient la Â« jauge Ã©motionnelle Â» du rover. | `FaceView.kt` Phase 2.5, ressources embarquÃ©es dans l'APK. |
-| I6 | **ðŸŽ¯ Stand d'entraÃ®nement Â« PrÃ©cision 5 cm Â»** | Mini-jeu intÃ©grÃ© : parcours chronomÃ©trÃ© (`go 1 m` + `turn 90Â°` Ã—4), score = erreur de position/angle (KPI roadmap < 5 cm / < 3Â°), classement local, calibration de dÃ©rive guidÃ©e Ã©tape par Ã©tape. EntraÃ®ne le pilote avant une dÃ©mo. | Firmware existant (`go`/`turn`/`odo`), UI seule. |
-| I7 | **ðŸ›¡ï¸ Patrouille intelligente avec points photo** | Mission patrouille : boucle de waypoints + Ã  chaque point, le rover s'arrÃªte, fait un `scan` + une photo (frame MJPEG sauvegardÃ©e), et signale toute anomalie (obstacle nouveau vs carte mÃ©morisÃ©e). Mini Â« security robot Â». | `scan` + camÃ©ra tÃ©lÃ©phone + stockage PC. |
-| I8 | **ðŸ“¼ Clip d'incident automatique** | Sur e-stop / `err obstacle` / `warn bat_crit` / perte de lien : l'UI marque les 30 derniÃ¨res secondes de vidÃ©o + la blackbox, les exporte en un clic (Â« clip_incident_14h32.mp4 Â») pour le diagnostic ou la dÃ©mo. | Buffer circulaire cÃ´tÃ© PC + `log` flash. |
-| I9 | **ðŸ—£ï¸ Commande vocale hors-ligne** | Reconnaissance vocale locale (pas de cloud) : Â« stop Â», Â« avance Â», Â« tourne Ã  gauche Â», Â« retour base Â», Â« explore Â», Â« scan Â», Â« batterie Â». Grand bouton micro avec retour visuel de la commande comprise. | Module de reco locale (ex: Vosk) sur PC/Android. |
-| I10 | **ðŸ‘¥ Mode spectateur + convoy multi-rovers** | Lien web read-only pour montrer le rover en live Ã  un public (dÃ©mo) ; et Ã©cran Â« convoy Â» PC qui supervise plusieurs Astra-Rover (cartes cÃ´te Ã  cÃ´te, alertes agrÃ©gÃ©es) pour une flotte. | HTTP read-only + liste de profils cÃ´tÃ© PC. |
-
----
-
-## 9. ðŸ› ï¸ Notes d'implÃ©mentation (mapping commandes firmware build 1415 + Ph.3)
-
-- Toute l'UI parle au firmware via le **protocole texte existant** (`move`, `stop`, `speed`, `telemetry 1`, `scan`, `odo`, `go`, `turn`, `status`, `rec`/`play`, `macro`, `log`, `set`/`get`, `flashs`, `diag`, `wifi`, `reboot`â€¦) â€” aucun changement de protocole requis pour les Phases 1â€“2.

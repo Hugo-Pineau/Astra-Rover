@@ -1,9 +1,9 @@
-<<<<<<< HEAD
 {
   "actif": "tailnet",
+  "_note": "tailnet = IP Tailscale du TELEPHONE (100.x, passerelle vers le rover:4242, voir GUIDE.md Â§8 : <IP-TEL-TAILSCALE>). local = IP directe du rover sur le hotspot RoverPC (10.194.178.52). relais = IP publique du VPS frps (a renseigner).",
   "profils": {
     "local": {
-      "host": "",
+      "host": "10.194.178.52",
       "port": 4242
     },
     "relais": {
@@ -11,26 +11,8 @@
       "port": 4242
     },
     "tailnet": {
-      "host": "10.194.178.52",
+      "host": "<IP-TEL-TAILSCALE>",
       "port": 4242
     }
   }
-=======
-{
-  "actif": "tailnet",
-  "profils": {
-    "local": {
-      "host": "",
-      "port": 4242
-    },
-    "relais": {
-      "host": "",
-      "port": 4242
-    },
-    "tailnet": {
-      "host": "10.194.178.52",
-      "port": 4242
-    }
-  }
->>>>>>> f9053e0306bd135bc4ab2a811777117d8c86c7c8
 }

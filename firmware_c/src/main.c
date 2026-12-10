@@ -1,5 +1,5 @@
 // ============================================================================
-//  ROVER ASTRA â€” firmware C (pico-sdk 2.1.1) â€” Pico W (RP2040 + CYW43 WiFi/BLE)
+//  ROVER ASTRA — firmware C (pico-sdk 2.1.1) — Pico W (RP2040 + CYW43 WiFi/BLE)
 //
 //  Architecture (core0 = reseau + supervision ; core1 = boucle moteurs 100 Hz) :
 //    - WiFi STA (scan + join BSSID, WPA2 mixed, PM off, reconnexion auto),
@@ -12,7 +12,7 @@
 //    - mini HTTP port 8080 (?token= obligatoire) + mDNS astra-rover.local (_rover._tcp)
 //    - alertes : batterie (warn/crit + lockout), tilt IMU, LED
 //    - black box flash (ring 0x1E0000) + macros (0x1EF000) + RTC/SNTP
-//    - config persistÃ©e flash (0x1F0000) : token, table WiFi, seuils
+//    - config persistée flash (0x1F0000) : token, table WiFi, seuils
 //    - BOOTSEL appui > 2 s -> arret d'urgence (moteurs_stop + LED erreur)
 //    - watchdog 8 s nourri a chaque tour de boucle
 //    - capteurs : IMU MPU-6050 (I2C1), ultrason SRF05 (GP16/17), servo SG90 (GP22)
@@ -69,7 +69,7 @@ int main(void) {
 
     printf("=== BOOT rover_fw ===\n");
 
-    // Config persistÃ©e : secteur flash 0x1F0000 si magic+crc OK, sinon dÃ©fauts
+    // Config persistée : secteur flash 0x1F0000 si magic+crc OK, sinon défauts
     // de config.h. Applique le token (cfg.rover_token, lu par net.c) et la table
     // des SSIDs wifi AVANT wifi_init().
     cfg_boot();

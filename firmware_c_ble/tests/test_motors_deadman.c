@@ -1,4 +1,4 @@
-// tests/test_motors_deadman.c â€” tests HOST (gcc mingw) du dead-man et de la rampe
+// tests/test_motors_deadman.c — tests HOST (gcc mingw) du dead-man et de la rampe
 // asymetrique de src/motors.c (fix "stop perdu / mouvement indefini").
 //
 // Compile/Lance : tests/run_tests.ps1 (gcc mingw) :

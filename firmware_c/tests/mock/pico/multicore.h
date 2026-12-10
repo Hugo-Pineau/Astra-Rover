@@ -1,4 +1,4 @@
-// tests/mock/pico/multicore.h â€” mock host : aucun core1 dans les tests.
+// tests/mock/pico/multicore.h — mock host : aucun core1 dans les tests.
 #pragma once
 
 typedef void (*multicore_launch_core1_fn)(void);

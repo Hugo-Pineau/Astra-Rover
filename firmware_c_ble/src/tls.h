@@ -1,4 +1,4 @@
-// tls.h â€” canal de controle CHIFFRE optionnel (option CMake ROVER_TLS=ON).
+// tls.h — canal de controle CHIFFRE optionnel (option CMake ROVER_TLS=ON).
 // Serveur TLS 4243 (altcp_tls + mbedTLS) A COTE du 4242 plain (jamais de
 // remplacement : compat OTA frp + appli). Protocole identique : lignes texte
 // '\n', 1re ligne "auth <token>", meme parser (cmd_handle_line, SRC_TLS),
@@ -7,7 +7,7 @@
 //
 // Handshake mbedTLS en NO_SYS=1, meme pattern que lwIP : il progresse dans les
 // callbacks recv altcp (mbedtls_ssl_handshake dans altcp_mbedtls_lower_recv_process)
-// et via le poll lwIP pompe par cyw43_arch_poll() (sys_check_timeouts) â€” on pose
+// et via le poll lwIP pompe par cyw43_arch_poll() (sys_check_timeouts) — on pose
 // juste altcp_poll(.., interval) sur la connexion pour enregistrer le poll lower.
 //
 // REGLES lwIP identiques au port 4242 : jamais d' altcp_write/output dans un

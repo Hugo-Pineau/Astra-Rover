@@ -1,4 +1,4 @@
-// tests/mock/hardware/structs/io_qspi.h â€” mock host (pad BOOTSEL simule).
+// tests/mock/hardware/structs/io_qspi.h — mock host (pad BOOTSEL simule).
 #pragma once
 #include <stdint.h>
 

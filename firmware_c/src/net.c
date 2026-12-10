@@ -1171,3 +1171,566 @@ static void handle_line_tcp(char *line) {
 
 // Execute une ligne de commande comme si elle venait de la source courante
 // (rejeu de macro). A appeler UNIQUEMENT depuis la boucle principale.
+// in_replay : le rejeu respecte le timing enregistre (macro.c) ; on ne lui
+// applique donc PAS l'anti-rafale post-stop (un stop/move enregistre a 40 ms
+// d'intervalle doit etre rejoue tel quel).
+void net_exec_line(char *line) {
+    in_replay = 1;
+    cmd_handle_line(line, cur_src);
+    in_replay = 0;
+}
+
+// ----------------------------- console locale USB CDC --------------------------
+// A appeler a chaque tour de la boucle principale : lit les caracteres stdin
+// (USB CDC, non bloquant) et passe chaque ligne '\n' au parser avec SRC_USB
+// (pas d'auth, reponses en printf).
+void console_usb_poll(void) {
+    static char ubuf[256];
+    static size_t ulen = 0;
+    int c;
+    while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
+        if (c == '\r') continue;
+        if (c == '\n') {
+            ubuf[ulen] = 0;
+            if (ulen > 0) {
+#if LOG_VERBOSE
+                printf("USB RX: %s\n", ubuf);
+#endif
+                cmd_handle_line(ubuf, SRC_USB);
+            }
+            ulen = 0;
+        } else if (c == 127 || c == 8) {          // backspace
+            if (ulen > 0) ulen--;
+        } else if (ulen < sizeof(ubuf) - 1) {
+            ubuf[ulen++] = (char)c;
+        } else {
+            ulen = 0;   // ligne aberrante -> jette
+        }
+    }
+}
+
+// ----------------------------- BOOTSEL : arret d'urgence ------------------------
+// Appui > BOOTSEL_HOLD_MS (2 s) -> moteurs_stop() + LED erreur + printf.
+// Tant que le bouton reste maintenu, l'arret est re-affirme (vrai e-stop).
+// Logique rover (CALIBRAGE.md 4b) : relache = 0, appuye = 1.
+void bootsel_poll(void) {
+    static uint32_t press_since = 0;
+    static uint32_t last_stop = 0;
+    static int estop = 0;
+    uint32_t now = time_us_32();
+    if (bootsel_button()) {
+        if (!press_since) press_since = now;
+        if ((int32_t)(now - press_since) >= (int32_t)(BOOTSEL_HOLD_MS * 1000)) {
+            if (!estop || (int32_t)(now - last_stop) > 100000) {
+                moteurs_stop();
+                last_stop = now;
+            }
+            led_state = LED_ERROR;
+            if (!estop) {
+                estop = 1;
+                printf("BOOTSEL > %d ms -> ARRET D'URGENCE (moteurs_stop, LED_ERROR)\n",
+                       BOOTSEL_HOLD_MS);
+            }
+        }
+    } else {
+        if (estop) printf("BOOTSEL relache -> fin arret d'urgence\n");
+        estop = 0;
+        press_since = 0;
+        if (led_state == LED_ERROR)
+            led_state = cli_pcb ? LED_CLIENT : (wifi_mode_sta ? LED_WIFI_OK : LED_AP);
+    }
+}
+
+// ----------------------------- callbacks lwIP ---------------------------------
+static err_t tcp_recv_cb(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
+    (void)arg;
+    if (!p) {   // FIN du client : ne fermer que si c'est le client courant
+        if (tpcb == cli_pcb) client_perdu();
+        return ERR_OK;
+    }
+    if (err != ERR_OK) {
+        pbuf_free(p);
+        // pcb residuel (pas le client courant) : aucun etat partage a toucher
+        if (tpcb == cli_pcb) client_perdu();
+        return ERR_OK;
+    }
+    if (in_recv) {   // reentrance (poll imbrique) : acquitter et jeter, ne rien traiter
+        tcp_recved(tpcb, p->tot_len);
+        pbuf_free(p);
+        return ERR_OK;
+    }
+    in_recv = 1;
+    dernier_rx = time_us_32();
+    led_flash_until = time_us_32() + 100000;   // flash court sur chaque paquet recu
+
+    // Erase du slot B en cours (pas encore "ready") : on jette les octets recus
+    // (un client qui n'attend pas "ready" ne doit pas desynchroniser l'image OTA)
+    if (ota_erasing_now()) {
+        tcp_recved(tpcb, p->tot_len);
+        pbuf_free(p);
+        in_recv = 0;
+        return ERR_OK;
+    }
+
+    // ---- mode binaire OTA ----
+    if (ota_mode) {
+        for (struct pbuf *q = p; q; q = q->next)
+            ota_feed((const uint8_t *)q->payload, q->len);
+        tcp_recved(tpcb, p->tot_len);
+        pbuf_free(p);
+        in_recv = 0;
+        return ERR_OK;
+    }
+
+    // ---- pass 1 "flashs" : binaire HACHE seulement (SHA-512), AUCUNE ecriture flash ----
+    if (ota_hash_mode) {
+        for (struct pbuf *q = p; q; q = q->next)
+            ota_feed_hash((const uint8_t *)q->payload, q->len);
+        tcp_recved(tpcb, p->tot_len);
+        pbuf_free(p);
+        in_recv = 0;
+        return ERR_OK;
+    }
+
+    for (struct pbuf *q = p; q; q = q->next) {
+        size_t room = sizeof(rxbuf) - 1 - rxlen;
+        size_t n = q->len < room ? q->len : room;
+        memcpy(rxbuf + rxlen, q->payload, n);
+        rxlen += n;
+    }
+    tcp_recved(tpcb, p->tot_len);
+    pbuf_free(p);
+    rxbuf[rxlen] = 0;
+    char *start = rxbuf;
+    for (size_t i = 0; i < rxlen; i++) {
+        if (rxbuf[i] == '\n') {
+            rxbuf[i] = 0;
+            if (i > 0 && rxbuf[i-1] == '\r') rxbuf[i-1] = 0;   // strip CR (telnet/nc)
+            handle_line_tcp(start);
+            start = rxbuf + i + 1;
+            if (req_ota_len || req_ota_sig_len) {
+                // "flash <len>" / "flashs <len> <sig>" accepte dans CE paquet : la
+                // suite est deja l'image binaire -> on la stage (le mode binaire
+                // n'arrive qu'apres l'erase, ou apres le hash pour "flashs")
+                size_t n = rxlen - (i + 1);
+                if (n > sizeof ota_pre) n = sizeof ota_pre;
+                memcpy(ota_pre, rxbuf + i + 1, n);
+                ota_pre_len = n;
+                rxlen = 0;
+                in_recv = 0;
+                return ERR_OK;
+            }
+            if (ota_mode) {
+                // le reste du paquet appartient deja a l'image OTA
+                ota_feed((const uint8_t *)rxbuf + i + 1, rxlen - (i + 1));
+                rxlen = 0;
+                in_recv = 0;
+                return ERR_OK;
+            }
+        }
+    }
+    ptrdiff_t reste = (rxbuf + rxlen) - start;
+    if (reste < 0 || (size_t)reste > rxlen) {   // durcissement : jamais de memmove fou
+        rxlen = 0;
+        in_recv = 0;
+        return ERR_OK;
+    }
+    memmove(rxbuf, start, (size_t)reste);
+    rxlen = (size_t)reste;
+    if (rxlen >= sizeof(rxbuf) - 1) {           // ligne aberrante -> jet + trace
+        rxlen = 0;
+        send_line("err line_too_long\n");
+    }
+    in_recv = 0;
+    return ERR_OK;
+}
+
+static void tcp_err_cb(void *arg, err_t err) {
+    (void)err;
+    // RST/timeout : le pcb est deja desalloue par lwIP. Ne reset l'etat que si
+    // c'est bien le client courant (arg == cli_pcb), sinon pcb residuel ignore.
+    if (arg && arg == (void *)cli_pcb) client_oublie();
+}
+
+static err_t tcp_accept_cb(void *arg, struct tcp_pcb *newpcb, err_t err) {
+    (void)arg;
+    if (err != ERR_OK) return ERR_VAL;   // lwIP abort() le pcb lui-meme : pas de tcp_close ici
+    if (cli_pcb) {
+        printf("Nouveau client -> remplace l'ancien\n");
+        client_perdu();
+    }
+    cli_pcb = newpcb;
+    led_state = LED_CLIENT;
+    tcp_arg(newpcb, newpcb);   // identite pour tcp_err_cb
+    tcp_recv(newpcb, tcp_recv_cb);
+    tcp_err(newpcb, tcp_err_cb);
+    tcp_poll(newpcb, NULL, 0);
+    tcp_nagle_disable(newpcb);
+    rxlen = 0;
+    auth_ok[SRC_TCP] = 0;
+    rate_reset(SRC_TCP);              // rate-limit : fenetre neuve par client
+    cur_src = SRC_TCP;
+    dernier_rx = time_us_32();
+    power_touch();   // q-lowpower : connexion client = activite (retour au mode cfg)
+    send_line("hello\n");   // le client doit repondre "auth <ROVER_TOKEN>"
+    printf("Client connecte\n");
+    return ERR_OK;
+}
+
+// ----------------------------- serveur -----------------------------------------
+void serveur_tcp_init(void) {
+    struct tcp_pcb *lpcb = tcp_new();
+    if (lpcb && tcp_bind(lpcb, IP_ADDR_ANY, TCP_PORT) == ERR_OK) {
+        srv_pcb = tcp_listen(lpcb);
+        // echec de listen -> lwIP rend NULL sans liberer lpcb (cf. tcp_listen_with_backlog_and_err)
+        if (!srv_pcb && lpcb) tcp_close(lpcb);
+    } else {
+        if (lpcb) tcp_close(lpcb);   // libere le pcb si bind echoue (sinon fuite)
+        srv_pcb = NULL;
+    }
+    if (!srv_pcb) { printf("TCP: bind/listen fail\n"); return; }
+    tcp_accept(srv_pcb, tcp_accept_cb);
+    // PAS de tcp_err sur un listen pcb : lwIP PANIC "invalid socket state for err
+    // callback" (LWIP_ASSERT pcb->state != LISTEN dans tcp_err). Un listen pcb raw
+    // ne recoit pas d'erreur ; la boucle recree le listen si srv_pcb == NULL.
+    printf("Serveur TCP pret port %d\n", TCP_PORT);
+}
+
+void serveur_tcp(void) {
+    while (!srv_pcb) {
+        watchdog_update();
+        serveur_tcp_init();
+        if (!srv_pcb) {
+            printf("TCP: retry dans 2 s\n");
+            for (int i = 0; i < 200; i++) { watchdog_update(); if (cyw43_up) cyw43_arch_poll(); sleep_ms(10); }
+        }
+    }
+
+    uint32_t last_alive = 0;
+    while (true) {
+        if (!srv_pcb) { serveur_tcp_init(); sleep_ms(100); }   // pas de retry a 1 ms
+        watchdog_update();
+        {   // log si le poll bloque > 100 ms (diagnostic freeze PIO CYW43)
+            uint32_t t0 = time_us_32();
+            if (cyw43_up) cyw43_arch_poll();
+            else { watchdog_update(); sleep_ms(10); }   // chip down : ne pas poller sur NULL
+            uint32_t dt = time_us_32() - t0;
+            if (dt > 100000) printf("POLL BLOQUE %lu ms\n", (unsigned long)dt);
+        }
+        console_usb_poll();   // console locale USB CDC (stdin -> cmd_handle_line SRC_USB)
+        bootsel_poll();       // BOOTSEL > 2 s -> arret d'urgence moteurs + LED_ERROR
+        {   // heartbeat log : le dernier "alive" avant un reset localise le blocage
+            uint32_t now = time_us_32();
+            if ((int32_t)(now - last_alive) > 5000000) {
+                last_alive = now;
+#if LOG_VERBOSE
+                printf("alive %lu s\n", (unsigned long)(now / 1000000));
+#endif
+            }
+        }
+        wifi_keepalive();
+        // CYW43 bloque (PIO fatal, bus errors x3, ou WiFi down > 10 s) -> hard reset sans reboot
+        {
+            static uint32_t last_bus_err = 0;
+            uint32_t delta_bus_err = cyw43_bus_error_count - last_bus_err;
+            bool bus_err = delta_bus_err >= 3;
+            if (bus_err) last_bus_err = cyw43_bus_error_count;
+            if (cyw43_pio_fatal || bus_err ||
+                (wifi_mode_sta && wifi_down_since &&
+                 (int32_t)(time_us_32() - wifi_down_since) > 10000000)) {
+                printf("CYW43 bloque (pio_fatal=%d bus_err=%lu) -> hard recover\n",
+                       (int)cyw43_pio_fatal, (unsigned long)delta_bus_err);
+                if (wifi_hard_recover()) {
+                    wifi_down_since = 0; wifi_touch_last_check();
+                    last_bus_err = 0; cyw43_bus_error_count = 0;
+                } else {
+                    wifi_down_since = time_us_32();   // re-essaie dans 10 s
+                }
+            }
+        }
+        scan_step();
+        anti_collision_poll();   // mesure ultrason avant (servo 90) toutes les 200 ms
+        alerts_poll();           // alertes : IMU/tilt toutes les 200 ms, batterie toutes les 5 s,
+                                 // lockout + LED (jamais dans un callback lwIP)
+        {   // q-lowpower : power-save auto (vbus + PM CYW43), poll 1 Hz, boucle principale
+            static uint32_t last_ps = 0;
+            uint32_t now_ps = time_us_32();
+            if ((int32_t)(now_ps - last_ps) >= 1000000) {
+                last_ps = now_ps;
+                power_poll();     // jamais dans un callback lwIP
+            }
+        }
+        // horloge RTC/SNTP : applique l'heure recue (hors callback lwIP), re-arm si besoin
+        clock_poll();
+        // black box : 1 record / 100 ms si actif + dump en cours (hors callback lwIP)
+        bb_tick();
+        bb_dump_tick();
+        // macros : rejoue les commandes dont le ts relatif est atteint
+        macro_play_tick();
+        // telemetry brute (carte calculee cote PC) : "tl <t_us> c0..c3 ax ay az gx gy gz"
+        {
+            static uint32_t last_tl = 0;
+            if (telemetry_on && tx_room() && (int32_t)(time_us_32() - last_tl) > 50000) {
+                uint32_t now = time_us_32();
+                last_tl = now;
+                int32_t c[4];
+                get_cons(c);
+                int16_t im[7];
+                static uint32_t tl_seq = 0;
+                static float bat_cache = -1.0f;
+                static uint32_t bat_last = 0;
+                tl_seq++;
+                // batterie cachee 1x/s (I2C0 partage avec core1 : lecture hors callback)
+                if ((int32_t)(now - bat_last) > 1000000) { bat_last = now; bat_cache = lire_batterie_v(); }
+                char b[128];
+                // IMU corrigee du biais calibre (commande "bias")
+                if (lire_imu_corrige(im) == 0)
+                    // im[] = ax ay az TEMP gx gy gz -> on saute TEMP (im[3]), on envoie gz (im[6])
+                    snprintf(b, sizeof b, "tl %lu %ld %ld %ld %ld %d %d %d %d %d %d %lu %.1f %d\n",
+                             (unsigned long)now,
+                             (long)c[0], (long)c[1], (long)c[2], (long)c[3],
+                             im[0], im[1], im[2], im[4], im[5], im[6],
+                             (unsigned long)tl_seq, bat_cache, (int)im[3]);
+                else
+                    snprintf(b, sizeof b, "tl %lu %ld %ld %ld %ld - - - - - - %lu %.1f 0\n",
+                             (unsigned long)now,
+                             (long)c[0], (long)c[1], (long)c[2], (long)c[3],
+                             (unsigned long)tl_seq, bat_cache);
+                send_line_all(b);   // fan-out : TCP si client + BLE si connecte/auth
+            }
+        }
+        // log erase (flag pose dans le callback) : erase des 15 secteurs, core1 parque
+        if (req_log_erase) {
+            req_log_erase = 0;
+            if (ota_mode || ota_erasing_now()) send_line("err busy_ota\n");
+            else if (bb_is_dumping()) send_line("err busy_dump\n");
+            else {
+                int s = bb_erase_all();
+                char b[48];
+                if (s > 0) snprintf(b, sizeof b, "log erased sectors=%d\n", s);
+                else strcpy(b, "err busy\n");   // OTA en cours ou core1 non parque
+                send_line(b);
+            }
+        }
+        // log dump (flag) : demarre le flux "log ..." + "log_end" (bb_dump_tick)
+        if (req_log_dump) {
+            req_log_dump = 0;
+            if (ota_mode || ota_erasing_now()) send_line("err busy_ota\n");
+            else bb_dump_start();
+        }
+        // macro save (flag) : persistance flash secteur 0x1EF000, core1 parque
+        if (req_macro_save) {
+            req_macro_save = 0;
+            int m = 0, c = 0;
+            char b[64];
+            if (ota_mode || ota_erasing_now()) strcpy(b, "err busy_ota\n");
+            else if (macro_flash_save(&m, &c) == 0)
+                snprintf(b, sizeof b, "ok macro_saved macros=%d cmds=%d\n", m, c);
+            else strcpy(b, "err busy\n");   // core1 non parque
+            send_line(b);
+        }
+        // macro erase (flag) : efface le secteur macros
+        if (req_macro_erase) {
+            req_macro_erase = 0;
+            if (ota_mode || ota_erasing_now()) send_line("err busy_ota\n");
+            else if (macro_flash_erase() == 0) send_line("ok macro_erased\n");
+            else send_line("err busy\n");
+        }
+        ota_rx_pump();   // efface le slot B secteur par secteur si un flash est en attente
+        // "flashs <len> <sig>" differe : pass 1 = hash SHA-512 SEUL (aucune ecriture
+        // flash) ; la signature est verifiee ensuite (ota_hash_done) AVANT l'erase
+        if (req_ota_sig_len) {
+            long len = req_ota_sig_len; req_ota_sig_len = 0;
+            uint8_t sig[64];
+            memcpy(sig, req_ota_sig, 64);
+            if (ota_mode || ota_erasing_now() || ota_hash_mode) {
+                send_line("err busy_ota\n");
+            } else if (!net_any_client()) {
+                // client perdu entre-temps : on abandonne le flash signe
+            } else {
+                int r = ota_rx_begin_sig((uint32_t)len, sig);
+                if (r == -2) send_line("err no_key\n");
+                else if (r != 0) send_line("ko too_big\n");
+                else {
+                    send_line("ready\n");   // pass 1 : le client envoie l'image, on la hashe
+                    printf("OTA sig: pass 1, hash de %ld octets (aucune ecriture flash)...\n", len);
+                }
+            }
+        }
+        // pass 1 "flashs" terminee : VERIFIE LA SIGNATURE AVANT toute erase/ecriture
+        // du slot B. Si OK -> le req_ota_len ci-dessous reprend le flow OTA normal
+        // (park core1, erase slot B via ota_rx_pump, "ready", le client renvoie
+        // l'image, "ok <crc>"). Si KO -> "ko badsig", AUCUNE ecriture flash.
+        if (ota_hash_done) {
+            watchdog_update();
+            if (ota_verify_sig()) {
+                send_line("ok_sig\n");
+                req_ota_len = (long)ota_sig_pending_len();
+                printf("OTA sig OK -> flow normal : erase slot B + re-reception %lu octets\n",
+                       (unsigned long)ota_sig_pending_len());
+            } else {
+                send_line("ko badsig\n");
+                printf("OTA sig KO -> AUCUNE ecriture flash (slot B inchange)\n");
+            }
+            watchdog_update();
+        }
+        // octets binaires stages dans le meme segment que "flash <len>"/"flashs" :
+        // ingestes maintenant que le mode binaire est arme ("ready" parti)
+        if (ota_mode && ota_pre_len) {
+            size_t n = ota_pre_len; ota_pre_len = 0;
+            ota_feed(ota_pre, n);
+        }
+        if (ota_hash_mode && ota_pre_len) {
+            size_t n = ota_pre_len; ota_pre_len = 0;
+            ota_feed_hash(ota_pre, n);
+        }
+        // travaux longs differes hors callback lwIP (pinscan ~1 s, i2csc ~224 ms, diag CRC)
+        if (req_pinscan) { req_pinscan = 0; sensors_pinscan(); }
+        if (req_i2csc)   { req_i2csc = 0;   i2c_scan_line(); }
+        if (req_diag) {
+            req_diag = 0;
+            char db[160];
+            ota_diag_line(db, sizeof db);
+            send_line(db);
+        }
+        // flash <len> differe : park core1 EN RAM (avec poll entre les attentes)
+        if (req_ota_len) {
+            long len = req_ota_len; req_ota_len = 0;
+            if (ota_mode || ota_erasing_now()) {
+                send_line("err busy_ota\n");
+            } else if (!net_any_client()) {
+                // client perdu entre-temps : on abandonne le flash
+            } else {
+            rxlen = 0;   // purge le residu texte : le binaire ne passe plus par rxbuf
+            moteurs_stop();
+            core1_pause = 1;
+            __compiler_memory_barrier();
+            uint32_t tpark = time_us_32();
+            while (!core1_parked && (int32_t)(time_us_32() - tpark) < 200000) {
+                if (cyw43_up) cyw43_arch_poll();   // le reseau reste vivant pendant le park
+                sleep_us(200);
+            }
+            if (!core1_parked) {
+                core1_pause = 0;
+                __compiler_memory_barrier();
+                __sev();
+                send_line("ko busy\n");
+                printf("OTA refusee: core1 non parque\n");
+            } else if (ota_rx_begin((uint32_t)len) != 0) {
+                core1_pause = 0;
+                __compiler_memory_barrier();
+                __sev();
+                send_line("ko too_big\n");
+            } else {
+                // l'erase du slot B se poursuit en fond via ota_rx_pump ;
+                // "ready" est envoye quand le slot est pret
+                printf("OTA: %ld octets demandes, erase slot B en cours...\n", len);
+            }
+            }
+        }
+        // calibration biais IMU differee (~10 s, hors callback lwIP) ; moteurs coupes d'abord
+        if (req_bias_cal) {
+            req_bias_cal = 0;
+            moteurs_stop();
+            char bb[160];
+            imu_bias_calibrate(bb, sizeof bb);
+            send_line(bb);
+        }
+        // dist differee : mesure ultrason hors callback lwIP
+        if (req_dist) {
+            req_dist = 0;
+            char b[48];
+            float d = lire_distance_cm();
+            if (d < 0) strcpy(b, "dist None\n");
+            else snprintf(b, sizeof b, "dist %ld\n", (long)(d + 0.5f));
+            send_line(b);
+        }
+        // status differee : alerts_status_line() appelle ota_diag_line() (CRC du slot B,
+        // ~100 ms) -> construction HORS callback lwIP, ici dans la boucle principale
+        if (req_status) {
+            req_status = 0;
+            char b[192];   // send_line tronque a 191 : la ligne status (avec vbus=/pm=) tient dans 192
+            alerts_status_line(b, sizeof b);
+            send_line(b);
+        }
+        // q-lowpower : "sleep <s>" differe — BLOQUANT mais dans la boucle principale
+        // (watchdog + cyw43_arch_poll nourris dans power_do_sleep), jamais un callback
+        if (req_sleep_s) {
+            uint32_t s = req_sleep_s; req_sleep_s = 0;
+            char b[32];
+            snprintf(b, sizeof b, "sleep %lu\n", (unsigned long)s);
+            send_line(b);
+            tx_flush();                 // le client voit "sleep <s>" avant le blocage
+            power_do_sleep(s);          // ... dort ...
+            send_line("wake\n");        // reveil (timer/commande/client/BOOTSEL/VBUS)
+        }
+        // go/turn : deplacements en boucle fermee sur encodeurs, traites ICI hors
+        // callback lwIP (watchdog + cyw43_arch_poll nourris pendant l'operation)
+        if (req_go) { double m = req_go_m; req_go = 0; odo_do_go(m); }
+        if (req_turn) { double d = req_turn_deg; req_turn = 0; odo_do_turn(d); }
+        odo_stall_check();   // detection de blocage (stall), throttle interne 100 ms
+
+        // sauvegarde config flash differee (settoken / wifi add|del / set / conf) :
+        // park core1 + erase/program hors callback lwIP, watchdog nourri dans cfg_save
+        if (req_cfg_save) {
+            req_cfg_save = 0;
+            if (cfg_save() == 0) send_line(cfg_save_resp);
+            else send_line("err flash\n");
+        }
+        tx_flush();
+#if ROVER_BLE
+        ble_poll();   // flush des reponses BLE (notify TX) + deconnexion apres "err auth" BLE
+#endif
+#if ROVER_TLS
+        tls_poll();   // canal TLS 4243 : flush fifo TX + drop apres "err auth" + zombie
+#endif
+        httpd_min_pump();    // mini HTTP 8080 : traite les requetes en attente + flush TX
+        led_update();
+        core0_heartbeat++;          // signale a core1 que core0 est vivant
+        motors_deadman_check();     // stop auto apres DEADMAN_US (500 ms) sans commande mouvement
+
+        // reboot/bootloader demandes par le client : traites ICI, hors callback lwIP
+        if (req_reboot) {
+            int m = req_reboot; req_reboot = 0;
+            for (int i = 0; i < 20; i++) { if (cyw43_up) cyw43_arch_poll(); sleep_ms(10); }
+            tx_flush();   // vide la fifo (bye/bootloader) avant le reset
+            if (m == 1) { printf("reboot demande\n"); watchdog_reboot(0, 0, 0); }
+            else { printf("BOOTSEL demande\n"); reset_usb_boot(0, 0); }
+        }
+
+        // auth echouee (TCP) -> drop apres avoir flush "err auth" / "err lockout"
+        // (le drop BLE est consomme par ble_poll() ci-dessus)
+        if (req_drop[SRC_TCP]) {
+            req_drop[SRC_TCP] = 0;
+            for (int i = 0; i < 10; i++) { tx_flush(); if (cyw43_up) cyw43_arch_poll(); sleep_ms(10); }
+            sleep_ms(900);   // freine le brute force par reconnexion immediate
+            printf("Auth KO -> drop client\n");
+            client_perdu();
+        }
+
+        // zombie : client inactif > CLIENT_IDLE_S -> drop
+        if (cli_pcb && (int32_t)(time_us_32() - dernier_rx) > CLIENT_IDLE_S * 1000000) {
+            printf("Client inactif -> drop\n");
+            client_perdu();
+        }
+        sleep_ms(1);
+    }
+}
+
+// ------------------- hooks de test host (HOST_TEST uniquement) ----------------
+// Compile UNIQUEMENT avec -DHOST_TEST (build host tests/host, gcc hote) :
+// AUCUN effet sur le firmware Pico (le bloc est elimine sans -DHOST_TEST).
+// Expose le parser de lignes + la fifo TX pour les tests de parsing host.
+#ifdef HOST_TEST
+void host_test_handle_line(char *line) { cmd_handle_line(line, SRC_TCP); }
+void host_test_reset_state(void) {
+    for (int i = 0; i < NB_SRC; i++) { auth_ok[i] = 0; req_drop[i] = 0; }
+    rxlen = 0;
+    tx_head = tx_tail = 0;
+    req_dist = 0; telemetry_on = 0; req_ota_len = 0; req_reboot = 0;
+    req_go = 0; req_turn = 0; req_sleep_s = 0; req_ota_sig_len = 0;
+}
+int host_test_tx_count(void) { return (tx_head - tx_tail + 8) % 8; }
+const char *host_test_tx_get(int i) { return tx_fifo[(tx_tail + i) % 8]; }
+void host_test_tx_clear(void) { tx_head = tx_tail = 0; }
+#endif

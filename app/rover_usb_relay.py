@@ -1,77 +1,77 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""rover_usb_relay.py â€” relais PC du lien **CÃ‚BLE** (sÃ©paration commandes / vidÃ©o).
+"""rover_usb_relay.py — relais PC du lien **CÂBLE** (séparation commandes / vidéo).
 
-Chemin des commandes (latence ~10-20 ms stable, le WiFi ne porte plus que la vidÃ©o) :
+Chemin des commandes (latence ~10-20 ms stable, le WiFi ne porte plus que la vidéo) :
 
-    app PC ---TCP 127.0.0.1:14242---> [ce module] --Tailscale--> tÃ©lÃ©phone:19090
+    app PC ---TCP 127.0.0.1:14242---> [ce module] --Tailscale--> téléphone:19090
                                                                      |
-                                                                cÃ¢ble USB (CDC)
+                                                                câble USB (CDC)
                                                                      v
                                                               rover Pico W
 
-La vidÃ©o MJPEG continue de passer par le hotspot WiFi Â« RoverPC Â» : les deux flux
-sont physiquement sÃ©parÃ©s, donc les commandes ne sont plus derriÃ¨re la file
-d'attente du lien vidÃ©o (c'Ã©tait la cause des 2-3 s de retard).
+La vidéo MJPEG continue de passer par le hotspot WiFi « RoverPC » : les deux flux
+sont physiquement séparés, donc les commandes ne sont plus derrière la file
+d'attente du lien vidéo (c'était la cause des 2-3 s de retard).
 
-CÃ´tÃ© tÃ©lÃ©phone, le service Android `UsbRelay.kt` ouvre le port CDC du rover
+Côté téléphone, le service Android `UsbRelay.kt` ouvre le port CDC du rover
 (usb-serial-for-android) et sert un TCP 19090 (voir CONNEXION_CABLE.md).
 
-Protocole local (PC <-> tÃ©lÃ©phone) : des lignes texte terminÃ©es par '\\n'.
-    PC -> tÃ©lÃ©phone : une ligne de commande rover telle quelle (`stop`, `move ...`)
-                      ou une ligne de contrÃ´le rÃ©servÃ©e `@ping` / `@reset`.
-    tÃ©lÃ©phone -> PC : les lignes du CDC telles quelles (`ok auth`, `pong`, `tl ...`,
-                      `warn ...`) ou des lignes de contrÃ´le `@...` :
-                        @ready proto=1 cdc=<chemin|up|down|none>   (Ã  l'accept)
-                        @pong                                    (rÃ©ponse Ã  @ping)
-                        @cdc up | @cdc down                      (Ã©tat du port sÃ©rie)
-                        @err <raison>                            (erreur cÃ´tÃ© tÃ©lÃ©phone)
-Le prÃ©fixe '@' est rÃ©servÃ© : aucune rÃ©ponse du firmware ne commence par '@', et
+Protocole local (PC <-> téléphone) : des lignes texte terminées par '\\n'.
+    PC -> téléphone : une ligne de commande rover telle quelle (`stop`, `move ...`)
+                      ou une ligne de contrôle réservée `@ping` / `@reset`.
+    téléphone -> PC : les lignes du CDC telles quelles (`ok auth`, `pong`, `tl ...`,
+                      `warn ...`) ou des lignes de contrôle `@...` :
+                        @ready proto=1 cdc=<chemin|up|down|none>   (à l'accept)
+                        @pong                                    (réponse à @ping)
+                        @cdc up | @cdc down                      (état du port série)
+                        @err <raison>                            (erreur côté téléphone)
+Le préfixe '@' est réservé : aucune réponse du firmware ne commence par '@', et
 les lignes '@' ne sont jamais transmises aux clients locaux.
 
-CÃ´tÃ© client local, le relais se fait passer pour le rover : banniÃ¨re `hello ...`
+Côté client local, le relais se fait passer pour le rover : bannière `hello ...`
 puis lignes texte. `app/rover_app.py` et `app/client_pc.py` fonctionnent tels
 quels en pointant le profil sur `127.0.0.1:14242`.
 
-Politique de sÃ©curitÃ© (identique Ã  `infra/pc/conn_watchdog.py`) :
-  * `stop` est PRIORITAIRE : jamais mis en file, Ã©crit immÃ©diatement ;
-  * un `stop` est Ã©mis Ã  CHAQUE (re)connexion du lien tÃ©lÃ©phone, avant toute
+Politique de sécurité (identique à `infra/pc/conn_watchdog.py`) :
+  * `stop` est PRIORITAIRE : jamais mis en file, écrit immédiatement ;
+  * un `stop` est émis à CHAQUE (re)connexion du lien téléphone, avant toute
     autre chose ; les consignes moteur (`move`, `mot`, `go`, `turn`, `play`) ne
-    sont JAMAIS rejouÃ©es et sont refusÃ©es hors ligne (`err offline_motion`) ;
-  * `stop` aussi quand le client local actif disparaÃ®t (app fermÃ©e/crashÃ©e) ;
-  * reconnexion automatique avec backoff bornÃ©, jamais d'abandon (`--max-retry 0`).
+    sont JAMAIS rejouées et sont refusées hors ligne (`err offline_motion`) ;
+  * `stop` aussi quand le client local actif disparaît (app fermée/crashée) ;
+  * reconnexion automatique avec backoff borné, jamais d'abandon (`--max-retry 0`).
 
 API
-    relais = start_relay('<IP-TEL-TAILSCALE>')      # Ã©coute 127.0.0.1:14242
+    relais = start_relay('100.75.57.23')      # écoute 127.0.0.1:14242
     relais.online / relais.pret / relais.stats / relais.local_port
     relais.submit('status') -> 'sent' | 'queued' | 'offline' | 'offline_motion'
     relais.request('ping', timeout=2) -> 'pong' | None
     relais.stop()
 
 Exemples
-    # lien rÃ©el (tÃ©lÃ©phone du rover)
-    py app\\rover_usb_relay.py --phone <IP-TEL-TAILSCALE>
-    py app\\rover_usb_relay.py --phone <IP-TEL-TAILSCALE> --cmd ping --cmd status
+    # lien réel (téléphone du rover)
+    py app\\rover_usb_relay.py --phone 100.75.57.23
+    py app\\rover_usb_relay.py --phone 100.75.57.23 --cmd ping --cmd status
 
-    # dÃ©mo sans matÃ©riel : faux tÃ©lÃ©phone local (echo style rover) + pertes
+    # démo sans matériel : faux téléphone local (echo style rover) + pertes
     py app\\rover_usb_relay.py --simulate --cmd ping --cmd move --cmd stop
 
 Options
-    --phone H         host Tailscale du tÃ©lÃ©phone (100.x.y.z)      (obligatoire)
-    --phone-port P    port du service USB du tÃ©lÃ©phone (dÃ©faut 19090)
-    --local-port P    port d'Ã©coute local (dÃ©faut 14242, 0 = Ã©phÃ©mÃ¨re)
-    --bind ADDR       interface d'Ã©coute (dÃ©faut 127.0.0.1 â€” NE PAS exposer)
+    --phone H         host Tailscale du téléphone (100.x.y.z)      (obligatoire)
+    --phone-port P    port du service USB du téléphone (défaut 19090)
+    --local-port P    port d'écoute local (défaut 14242, 0 = éphémère)
+    --bind ADDR       interface d'écoute (défaut 127.0.0.1 — NE PAS exposer)
     --token T         exige `auth <T>` en 1re ligne de chaque client local
-    --heartbeat S     pÃ©riode du @ping (dÃ©faut 3)   --hb-timeout S  3
-    --e2e S           sonde `ping` bout-en-bout toutes les S s (0 = jamais, dÃ©faut 5)
+    --heartbeat S     période du @ping (défaut 3)   --hb-timeout S  3
+    --e2e S           sonde `ping` bout-en-bout toutes les S s (0 = jamais, défaut 5)
     --backoff-min S   0.5   --backoff-max S   10   --max-retry N   0 = infini
-    --no-queue        pas de file hors ligne (Ã©chec propre immÃ©diat)
-    --no-stop-on-leave  ne pas envoyer `stop` quand le client actif disparaÃ®t
-    --cmd "ligne"     commande Ã  soumettre (rÃ©pÃ©table) ; --cmd-delay S la retarde
-    --duration S      durÃ©e du run (dÃ©faut 0 = infini, Ctrl+C pour arrÃªter)
-    --simulate        dÃ©marre un faux tÃ©lÃ©phone local (avec pertes scriptÃ©es)
-    --sim-drop T:D    fenÃªtre de perte du faux tÃ©lÃ©phone (rÃ©pÃ©table)
-    --sim-latency MS  latence ajoutÃ©e par le faux tÃ©lÃ©phone
+    --no-queue        pas de file hors ligne (échec propre immédiat)
+    --no-stop-on-leave  ne pas envoyer `stop` quand le client actif disparaît
+    --cmd "ligne"     commande à soumettre (répétable) ; --cmd-delay S la retarde
+    --duration S      durée du run (défaut 0 = infini, Ctrl+C pour arrêter)
+    --simulate        démarre un faux téléphone local (avec pertes scriptées)
+    --sim-drop T:D    fenêtre de perte du faux téléphone (répétable)
+    --sim-latency MS  latence ajoutée par le faux téléphone
     --verbose / --json
 """
 
@@ -90,12 +90,12 @@ PORT_LOCAL_DEFAUT = 14242
 BANNIERE_LOCALE = 'hello usb-relay proto=1'
 PREFIXE_CTRL = '@'
 
-# Consignes moteur : jamais rejouÃ©es, refusÃ©es hors ligne (rÃ¨gle de sÃ©curitÃ© projet).
+# Consignes moteur : jamais rejouées, refusées hors ligne (règle de sécurité projet).
 MOTION_CMDS = ('move', 'mot', 'go', 'turn', 'play')
 
 
 def log(msg, verbose=True, force=False):
-    """Journal horodatÃ© sur stderr (mÃªme format que les autres outils du projet)."""
+    """Journal horodaté sur stderr (même format que les autres outils du projet)."""
     if not verbose and not force:
         return
     sys.stderr.write('[%s] %s\n' % (time.strftime('%H:%M:%S'), msg))
@@ -104,18 +104,18 @@ def log(msg, verbose=True, force=False):
 
 # --------------------------------------------------------------------- lignes
 class LienFerme(Exception):
-    """Le socket a Ã©tÃ© fermÃ© (FIN, RST) ou est cassÃ© : la ligne n'arrivera plus."""
+    """Le socket a été fermé (FIN, RST) ou est cassé : la ligne n'arrivera plus."""
 
 
 class FluxLignes:
-    """DÃ©coupe un flux TCP en lignes terminÃ©es par '\\n' (buffer + deadline)."""
+    """Découpe un flux TCP en lignes terminées par '\\n' (buffer + deadline)."""
 
     def __init__(self, sock):
         self.sock = sock
         self.buf = b''
 
     def lire(self, timeout):
-        """Prochaine ligne, None si timeout. LÃ¨ve LienFerme si le socket est mort."""
+        """Prochaine ligne, None si timeout. Lève LienFerme si le socket est mort."""
         fin = time.time() + max(0.0, timeout)
         while True:
             if b'\n' in self.buf:
@@ -135,20 +135,20 @@ class FluxLignes:
             except OSError:
                 raise LienFerme('recv en erreur')
             if not d:
-                raise LienFerme('fermÃ© par le pair')
+                raise LienFerme('fermé par le pair')
             self.buf += d
 
     def envoyer(self, ligne):
-        """Ã‰crit une ligne (ajoute '\\n'). LÃ¨ve OSError si le socket est mort."""
+        """Écrit une ligne (ajoute '\\n'). Lève OSError si le socket est mort."""
         self.sock.sendall((ligne.rstrip('\r\n') + '\n').encode())
 
 
 def _options_ecoute(srv):
-    """Rend le port d'Ã©coute exclusif.
+    """Rend le port d'écoute exclusif.
 
-    Sur Windows, SO_REUSEADDR autorise un DEUXIÃˆME relais Ã  Ã©couter sur 14242 :
+    Sur Windows, SO_REUSEADDR autorise un DEUXIÈME relais à écouter sur 14242 :
     deux programmes piloteraient alors le rover en alternance (dangereux). On
-    utilise donc SO_EXCLUSIVEADDRUSE et le bind Ã©choue proprement (OSError).
+    utilise donc SO_EXCLUSIVEADDRUSE et le bind échoue proprement (OSError).
     """
     try:
         if os.name == 'nt':
@@ -165,7 +165,7 @@ def _premier_mot(ligne):
 
 
 def _token_cle(texte, cle):
-    """Valeur de `cle=...` dans une ligne de contrÃ´le, ou None."""
+    """Valeur de `cle=...` dans une ligne de contrôle, ou None."""
     for champ in texte.split():
         if champ.startswith(cle + '='):
             return champ[len(cle) + 1:]
@@ -174,7 +174,7 @@ def _token_cle(texte, cle):
 
 # ---------------------------------------------------------------------- relais
 class UsbRelay:
-    """Relais local 127.0.0.1:<local_port>  ->  tÃ©lÃ©phone:<phone_port>  ->  CDC rover."""
+    """Relais local 127.0.0.1:<local_port>  ->  téléphone:<phone_port>  ->  CDC rover."""
 
     def __init__(self, phone_host, phone_port=PORT_PHONE_DEFAUT,
                  local_port=PORT_LOCAL_DEFAUT, bind='127.0.0.1',
@@ -201,7 +201,7 @@ class UsbRelay:
         self.log = logger or log
         self.verbose = verbose
 
-        # --- Ã©tat du lien tÃ©lÃ©phone
+        # --- état du lien téléphone
         self.phone = None
         self._flux = None
         self.online = False                      # TCP + heartbeat OK
@@ -212,22 +212,22 @@ class UsbRelay:
         self._dernier_trafic = 0.0          # dernier envoi quelconque (heartbeat inclus)
         self._dernier_trafic_client = 0.0   # derniere commande d'un client local
 
-        # --- Ã©tat local
+        # --- état local
         self.stop_flag = False
         self._srv = None
         self.clients = {}                        # sock -> dict(ecrit, addr, debut, wlock, authed, echecs)
-        self.ecrivain = None                     # socket du client qui a le droit d'Ã©crire
+        self.ecrivain = None                     # socket du client qui a le droit d'écrire
         self._lock_clients = threading.Lock()
 
         # --- file hors ligne (jamais de consigne moteur dedans)
         self.file = collections.deque()
         self._lock_file = threading.Lock()
 
-        # --- corrÃ©lation des rÃ©ponses (une requÃªte Ã  la fois)
+        # --- corrélation des réponses (une requête à la fois)
         self._cv = threading.Condition()
         self._lignes = collections.deque(maxlen=128)
 
-        self._wlock = threading.Lock()           # sÃ©rialise les Ã©critures vers le tÃ©lÃ©phone
+        self._wlock = threading.Lock()           # sérialise les écritures vers le téléphone
         self._threads = []
         self.t0 = None
         self._offline_since = None
@@ -251,12 +251,12 @@ class UsbRelay:
             time.sleep(min(0.05, max(0.0, fin - time.time())))
 
     def _pret(self):
-        """Le lien est utilisable pour une commande (tÃ©lÃ©phone joignable + CDC)."""
+        """Le lien est utilisable pour une commande (téléphone joignable + CDC)."""
         return self.online and self.cdc_ok is not False
 
     # ------------------------------------------------------------------- envoi
     def _envoyer(self, ligne):
-        """Ã‰crit une ligne vers le tÃ©lÃ©phone. True si acceptÃ©e par le socket."""
+        """Écrit une ligne vers le téléphone. True si acceptée par le socket."""
         erreur = None
         ok = False
         with self._wlock:
@@ -271,15 +271,15 @@ class UsbRelay:
             self._dernier_trafic = time.time()
         if not ok:
             # hors du verrou : _lien_perdu reprend _wlock pour fermer la socket
-            self._lien_perdu('Ã©criture impossible (%s)' % erreur)
+            self._lien_perdu('écriture impossible (%s)' % erreur)
         return ok
 
     def _hors_ligne(self, cmd, premier):
-        """Commande arrivÃ©e pendant que le lien est mort : file ou refus propre."""
+        """Commande arrivée pendant que le lien est mort : file ou refus propre."""
         if premier in MOTION_CMDS:
             with self._lock_file:
                 self.stats['motion_refused'] += 1
-            self._event('REFUS sÃ©curitÃ© : consigne moteur hors ligne jamais rejouÃ©e : %r' % cmd)
+            self._event('REFUS sécurité : consigne moteur hors ligne jamais rejouée : %r' % cmd)
             return 'offline_motion'
         if not self.queue_enabled:
             with self._lock_file:
@@ -291,7 +291,7 @@ class UsbRelay:
             while len(self.file) > self.queue_max:
                 vieille = self.file.popleft()
                 self.stats['queue_dropped'] += 1
-                self._event('file pleine : %r abandonnÃ©e' % vieille)
+                self._event('file pleine : %r abandonnée' % vieille)
             taille = len(self.file)
         self._event('hors ligne : %r mis en file (%d en attente)' % (cmd, taille))
         return 'queued'
@@ -303,7 +303,7 @@ class UsbRelay:
             return 'offline'
         premier = _premier_mot(cmd)
         if premier == 'stop':
-            # STOP PRIORITAIRE : jamais mis en file, jamais retardÃ© par la file.
+            # STOP PRIORITAIRE : jamais mis en file, jamais retardé par la file.
             self.stats['stops'] += 1
             if self._envoyer('stop'):
                 return 'sent'
@@ -325,8 +325,8 @@ class UsbRelay:
     def request(self, cmd, timeout=3.0):
         """Envoie `cmd` et rend la 1re ligne rover suivante (ou None).
 
-        Les rÃ©ponses du firmware ne sont pas corrÃ©lÃ©es : Ã  n'utiliser que pour du
-        diagnostic/tests sÃ©quentiels (une requÃªte Ã  la fois).
+        Les réponses du firmware ne sont pas corrélées : à n'utiliser que pour du
+        diagnostic/tests séquentiels (une requête à la fois).
         """
         with self._cv:
             self._lignes.clear()
@@ -348,7 +348,7 @@ class UsbRelay:
         self.cdc_ok = None
         if self._offline_since is None:
             self._offline_since = time.time()
-        self._event('lien tÃ©lÃ©phone perdu (%s) -> reconnexion' % raison)
+        self._event('lien téléphone perdu (%s) -> reconnexion' % raison)
         with self._wlock:
             s, self.phone = self.phone, None
             self._flux = None
@@ -363,13 +363,13 @@ class UsbRelay:
                 pass
 
     def _connecter(self):
-        """Ouvre le lien vers le tÃ©lÃ©phone + lit le @ready. True si Ã©tabli."""
+        """Ouvre le lien vers le téléphone + lit le @ready. True si établi."""
         self.stats['essais'] += 1
         try:
             s = socket.create_connection((self.phone_host, self.phone_port),
                                          timeout=self.connect_timeout)
         except OSError as e:
-            self._event('tÃ©lÃ©phone %s:%d injoignable (%s)'
+            self._event('téléphone %s:%d injoignable (%s)'
                         % (self.phone_host, self.phone_port, e))
             return False
         try:
@@ -379,13 +379,13 @@ class UsbRelay:
         flux = FluxLignes(s)
         with self._wlock:
             self.phone, self._flux = s, flux
-        # Le service Android envoie `@ready ...` dÃ¨s l'accept : on le lit ici pour
-        # connaÃ®tre l'Ã©tat du CDC avant d'annoncer le lien comme utilisable.
+        # Le service Android envoie `@ready ...` dès l'accept : on le lit ici pour
+        # connaître l'état du CDC avant d'annoncer le lien comme utilisable.
         try:
             ligne = flux.lire(self.ready_timeout)
         except LienFerme:
-            # Le service n'a rien dit et a fermÃ© : on libÃ¨re proprement le socket.
-            self._event('@ready absent : lien fermÃ© tout de suite')
+            # Le service n'a rien dit et a fermé : on libère proprement le socket.
+            self._event('@ready absent : lien fermé tout de suite')
             with self._wlock:
                 self.phone, self._flux = None, None
             try:
@@ -394,8 +394,8 @@ class UsbRelay:
                 pass
             return False
         if ligne is None:
-            # CompatibilitÃ© : un autre service (ou un simple echo) peut ne rien dire.
-            self._event('pas de @ready en %.1f s â€” mode compatibilitÃ©' % self.ready_timeout)
+            # Compatibilité : un autre service (ou un simple echo) peut ne rien dire.
+            self._event('pas de @ready en %.1f s — mode compatibilité' % self.ready_timeout)
             self.cdc_ok = None
         else:
             if ligne.startswith(PREFIXE_CTRL):
@@ -409,36 +409,36 @@ class UsbRelay:
             self._offline_since = None
         if self.stats['connexions'] > 1:
             self.stats['reconnexions'] += 1
-        self._event('connectÃ© Ã  %s:%d (cdc=%s)'
+        self._event('connecté à %s:%d (cdc=%s)'
                     % (self.phone_host, self.phone_port, self.cdc_ok), force=True)
         self._apres_connexion()
         return True
 
     def _apres_connexion(self):
-        """Ã€ chaque (re)connexion : stop de sÃ©curitÃ© D'ABORD, puis la file non-motion."""
+        """À chaque (re)connexion : stop de sécurité D'ABORD, puis la file non-motion."""
         self._t_ping = time.time()
         self._t_e2e = None
         if self._envoyer('stop'):
             self.stats['stops_reconnexion'] += 1
-            self._event('stop de sÃ©curitÃ© envoyÃ© Ã  la (re)connexion')
+            self._event('stop de sécurité envoyé à la (re)connexion')
         with self._lock_file:
             a_vider = list(self.file)
             self.file.clear()
         for cmd in a_vider:
             premier = _premier_mot(cmd)
-            if premier in MOTION_CMDS:      # filet de sÃ©curitÃ© : jamais de moteur
+            if premier in MOTION_CMDS:      # filet de sécurité : jamais de moteur
                 self.stats['motion_refused'] += 1
                 continue
             if self._envoyer(cmd):
                 self.stats['flushed'] += 1
-                self._event('file rejouÃ©e aprÃ¨s reconnexion : %r' % cmd)
+                self._event('file rejouée après reconnexion : %r' % cmd)
             else:
                 with self._lock_file:
                     self.file.appendleft(cmd)
                 break
 
     def _traiter_controle(self, ligne):
-        """Ligne '@...' du service tÃ©lÃ©phone : jamais transmise aux clients."""
+        """Ligne '@...' du service téléphone : jamais transmise aux clients."""
         mot = ligne.split(None, 1)[0].lower() if ligne.split() else ''
         if mot in ('@ready', '@hello'):
             cdc = _token_cle(ligne, 'cdc')
@@ -451,9 +451,9 @@ class UsbRelay:
                 self.cdc_ok = False
                 self.stats['cdc_down'] += 1
             else:
-                self.cdc_ok = True          # chemin de pÃ©riphÃ©rique = port ouvert
+                self.cdc_ok = True          # chemin de périphérique = port ouvert
                 self.stats['cdc_up'] += 1
-            self._event('tÃ©lÃ©phone prÃªt (%s)' % ligne, force=True)
+            self._event('téléphone prêt (%s)' % ligne, force=True)
             return
         if mot == '@pong':
             if self._t_ping:
@@ -465,21 +465,21 @@ class UsbRelay:
             arg = ligne.split()[1].lower() if len(ligne.split()) > 1 else 'down'
             self.cdc_ok = arg in ('up', 'ok', 'true')
             self.stats['cdc_up' if self.cdc_ok else 'cdc_down'] += 1
-            self._event('Ã©tat CDC : %s' % ('ouvert' if self.cdc_ok else 'fermÃ©'), force=True)
+            self._event('état CDC : %s' % ('ouvert' if self.cdc_ok else 'fermé'), force=True)
             return
         if mot == '@err':
-            self._event('erreur du tÃ©lÃ©phone : %s' % ligne[4:].strip(), force=True)
+            self._event('erreur du téléphone : %s' % ligne[4:].strip(), force=True)
             return
         if mot == '@readonly':
-            self._event('le tÃ©lÃ©phone nous a mis en lecture seule', force=True)
+            self._event('le téléphone nous a mis en lecture seule', force=True)
             return
         if mot == '@lockout':
-            self._event('tÃ©lÃ©phone en lockout : %s' % ligne, force=True)
+            self._event('téléphone en lockout : %s' % ligne, force=True)
             return
-        self._event('contrÃ´le inconnu ignorÃ© : %r' % ligne)
+        self._event('contrôle inconnu ignoré : %r' % ligne)
 
     def _traiter_ligne_rover(self, ligne):
-        """Ligne du CDC (ou du faux tÃ©lÃ©phone) : on la diffuse aux clients locaux."""
+        """Ligne du CDC (ou du faux téléphone) : on la diffuse aux clients locaux."""
         if not ligne:
             return
         if ligne == 'pong' and self._t_e2e:
@@ -495,14 +495,14 @@ class UsbRelay:
         self._diffuser(ligne)
 
     def _attendre_pong(self, flux):
-        """Attend '@pong' jusqu'Ã  hb_timeout en traitant les lignes au passage."""
+        """Attend '@pong' jusqu'à hb_timeout en traitant les lignes au passage."""
         fin = time.time() + self.hb_timeout
         ok = False
         while time.time() < fin and not self.stop_flag:
             try:
                 ligne = flux.lire(max(0.02, fin - time.time()))
             except LienFerme:
-                self._lien_perdu('lien fermÃ© pendant le heartbeat')
+                self._lien_perdu('lien fermé pendant le heartbeat')
                 return False
             if ligne is None:
                 break
@@ -536,7 +536,7 @@ class UsbRelay:
                     delai = self.backoff_min
                     continue
                 if self.max_retry and self.stats['essais'] >= self.max_retry:
-                    self._event('abandon aprÃ¨s %d essai(s)' % self.max_retry, force=True)
+                    self._event('abandon après %d essai(s)' % self.max_retry, force=True)
                     break
                 self._dormir(delai)
                 delai = min(delai * 2.0, self.backoff_max)
@@ -554,7 +554,7 @@ class UsbRelay:
                 try:
                     ligne = flux.lire(1.0)
                 except LienFerme:
-                    self._lien_perdu('lien fermÃ©')
+                    self._lien_perdu('lien fermé')
                     continue
                 if ligne is not None:
                     if ligne.startswith(PREFIXE_CTRL):
@@ -569,7 +569,7 @@ class UsbRelay:
                 self._attendre_pong(flux)
                 continue
             # sonde bout-en-bout (PC -> tel -> CDC -> rover) quand le lien est calme :
-            # un `ping` rover mesure la latence rÃ©elle des commandes (stats last_rtt_ms).
+            # un `ping` rover mesure la latence réelle des commandes (stats last_rtt_ms).
             if (self.e2e_every_s > 0 and self.cdc_ok is not False and self._t_e2e is None
                     and now - self._t_derniere_e2e >= self.e2e_every_s
                     and now - self._dernier_trafic_client >= 1.0):
@@ -592,7 +592,7 @@ class UsbRelay:
 
     # ------------------------------------------------------------------- clients
     def _repondre(self, entree, ligne):
-        """RÃ©pond Ã  UN client (verrou par client : un seul Ã©crivain Ã  la fois)."""
+        """Répond à UN client (verrou par client : un seul écrivain à la fois)."""
         with entree['wlock']:
             try:
                 entree['sock'].sendall((ligne.rstrip('\r\n') + '\n').encode())
@@ -616,7 +616,7 @@ class UsbRelay:
             if ecrit:
                 self.ecrivain = sock
             self.stats['clients_total'] += 1
-        self._event('%s:%d connectÃ© (%s)' % (adresse[0], adresse[1],
+        self._event('%s:%d connecté (%s)' % (adresse[0], adresse[1],
                                               'actif' if ecrit else 'lecture seule'), force=True)
         flux = FluxLignes(sock)
         try:
@@ -645,7 +645,7 @@ class UsbRelay:
                         entree['echecs'] += 1
                         self.stats['clients_refuses'] += 1
                         self._repondre(entree, 'err auth')
-                        self._event('%s:%d : auth locale refusÃ©e (%d/5)'
+                        self._event('%s:%d : auth locale refusée (%d/5)'
                                     % (adresse[0], adresse[1], entree['echecs']), force=True)
                         if entree['echecs'] >= 5:
                             break
@@ -674,14 +674,14 @@ class UsbRelay:
                 sock.close()
             except OSError:
                 pass
-            self._event('%s:%d dÃ©connectÃ© (%d ligne(s))'
+            self._event('%s:%d déconnecté (%d ligne(s))'
                         % (adresse[0], adresse[1], entree['lignes']), force=True)
             if etait_ecrivain and self.stop_on_client_leave:
-                # SÃ©curitÃ© : plus personne ne pilote -> consigne 0 (comme le firmware
-                # Ã  la perte du client TCP).
+                # Sécurité : plus personne ne pilote -> consigne 0 (comme le firmware
+                # à la perte du client TCP).
                 if self._envoyer('stop'):
                     self.stats['stops_client_perdu'] += 1
-                    self._event('client actif parti -> stop de sÃ©curitÃ© envoyÃ©')
+                    self._event('client actif parti -> stop de sécurité envoyé')
 
     def _boucle_ecoute(self):
         try:
@@ -702,7 +702,7 @@ class UsbRelay:
 
     # ---------------------------------------------------------------- cycle de vie
     def start(self):
-        """Ouvre l'Ã©coute locale puis dÃ©marre les fils. LÃ¨ve OSError si le port est pris."""
+        """Ouvre l'écoute locale puis démarre les fils. Lève OSError si le port est pris."""
         self.t0 = time.time()
         self._dernier_trafic = time.time()
         self._dernier_trafic_client = time.time()
@@ -712,13 +712,13 @@ class UsbRelay:
             srv.bind((self.bind, self.local_port))
         except OSError as e:
             srv.close()
-            raise OSError('Ã©coute impossible sur %s:%d (%s)'
+            raise OSError('écoute impossible sur %s:%d (%s)'
                           % (self.bind, self.local_port, e))
         srv.listen(8)
         srv.settimeout(0.3)
         self._srv = srv
         self.local_port = srv.getsockname()[1]      # utile avec local_port=0
-        self._event('relais Ã  l\'Ã©coute sur %s:%d -> tÃ©lÃ©phone %s:%d'
+        self._event('relais à l\'écoute sur %s:%d -> téléphone %s:%d'
                     % (self.bind, self.local_port, self.phone_host, self.phone_port),
                     force=True)
         for cible in (self._boucle_ecoute, self._boucle_lien):
@@ -728,7 +728,7 @@ class UsbRelay:
         return self
 
     def wait_online(self, timeout=5.0):
-        """Attend que le lien soit utilisable. True si prÃªt avant le timeout."""
+        """Attend que le lien soit utilisable. True si prêt avant le timeout."""
         fin = time.time() + timeout
         while time.time() < fin:
             if self._pret():
@@ -737,7 +737,7 @@ class UsbRelay:
         return self._pret()
 
     def stop(self, join_timeout=1.0):
-        """ArrÃªt propre : stop de sÃ©curitÃ©, fermeture des sockets, fin des fils."""
+        """Arrêt propre : stop de sécurité, fermeture des sockets, fin des fils."""
         if self.stop_flag:
             return self
         # stop prioritaire avant de couper (best effort, jamais de rejeu)
@@ -776,33 +776,33 @@ class UsbRelay:
             t.join(max(0.0, fin - time.time()))
         self.online = False
         self._cloturer()
-        self._event('relais arrÃªtÃ©', force=True)
+        self._event('relais arrêté', force=True)
         return self
 
 
 def start_relay(phone_host, phone_port=PORT_PHONE_DEFAUT, local_port=PORT_LOCAL_DEFAUT, **kw):
-    """DÃ©marre le relais et le rend prÃªt (fonction demandÃ©e par la spec).
+    """Démarre le relais et le rend prêt (fonction demandée par la spec).
 
-    >>> relais = start_relay('<IP-TEL-TAILSCALE>')      # 127.0.0.1:14242 -> tel:19090
+    >>> relais = start_relay('100.75.57.23')      # 127.0.0.1:14242 -> tel:19090
     >>> relais.submit('ping')
     >>> relais.stop()
 
     Options utiles : bind='127.0.0.1', token='ASTRA-...', queue=False,
     heartbeat_s=3.0, hb_timeout=3.0, backoff_min=0.5, backoff_max=10.0,
     max_retry=0, connect_timeout=5.0, stop_on_client_leave=True, verbose=False.
-    LÃ¨ve OSError si le port local est dÃ©jÃ  utilisÃ©.
+    Lève OSError si le port local est déjà utilisé.
     """
     relais = UsbRelay(phone_host, phone_port=phone_port, local_port=local_port, **kw)
     return relais.start()
 
 
-# ------------------------------------------------------------- faux tÃ©lÃ©phone (tests)
+# ------------------------------------------------------------- faux téléphone (tests)
 class FakePhone(threading.Thread):
-    """Faux Â« tÃ©lÃ©phone Â» local : accepte le relais, imite le CDC du rover.
+    """Faux « téléphone » local : accepte le relais, imite le CDC du rover.
 
-    Sert aux tests sans matÃ©riel (`--simulate`) : il rÃ©pond comme le firmware
+    Sert aux tests sans matériel (`--simulate`) : il répond comme le firmware
     (`pong`, `ok auth`, `status ...`, `ok move`), peut ajouter de la latence
-    (`latency_ms`) et couper le lien dans des fenÃªtres scriptÃ©es (`drops`).
+    (`latency_ms`) et couper le lien dans des fenêtres scriptées (`drops`).
     """
 
     def __init__(self, port=0, drops=(), latency_ms=0.0, cdc=True, host='127.0.0.1',
@@ -814,7 +814,7 @@ class FakePhone(threading.Thread):
         self.latency_ms = float(latency_ms)
         self.cdc = cdc                            # False = simulate un CDC absent
         self.log = logger or (lambda m, *a, **k: None)
-        self.received = []                        # (t_s, ligne) reÃ§ues du relais
+        self.received = []                        # (t_s, ligne) reçues du relais
         self.connections = 0
         self._lock = threading.Lock()
         self._srv = None
@@ -822,7 +822,7 @@ class FakePhone(threading.Thread):
         self._t0 = None
         self._stop = threading.Event()
 
-    # ---- fenÃªtres de perte
+    # ---- fenêtres de perte
     def _en_perte(self, now=None):
         now = time.time() - self._t0 if now is None else now
         for debut, duree in self.drops:
@@ -920,7 +920,7 @@ class FakePhone(threading.Thread):
 
     @staticmethod
     def _reponse(ligne):
-        """RÃ©ponses imitÃ©es du firmware (console USB : pas d'auth exigÃ©e)."""
+        """Réponses imitées du firmware (console USB : pas d'auth exigée)."""
         p = ligne.split()
         if not p:
             return ''
@@ -933,7 +933,7 @@ class FakePhone(threading.Thread):
             return ('status uptime_s=42 wifi=sta ssid=RoverPC ip=10.194.178.52 rssi=-45 '
                     'bat=7.2 temp_c=31.0 tilt=0 lockout=0 ota=none vbus=1 pm=off')
         if c == 'stop':
-            return ''                     # le firmware ne rÃ©pond rien Ã  stop
+            return ''                     # le firmware ne répond rien à stop
         if c == 'move':
             return 'ok move'
         if c == 'speed':
@@ -969,15 +969,15 @@ def main(argv=None):
     except (AttributeError, ValueError):
         pass
     ap = argparse.ArgumentParser(
-        description='Relais CÃ‚BLE PC (127.0.0.1:14242) -> tÃ©lÃ©phone (Tailscale:19090) -> USB CDC')
+        description='Relais CÂBLE PC (127.0.0.1:14242) -> téléphone (Tailscale:19090) -> USB CDC')
     ap.add_argument('--phone', default=os.environ.get('ROVER_PHONE_TS', ''),
-                    help='host Tailscale du tÃ©lÃ©phone (100.x.y.z)')
+                    help='host Tailscale du téléphone (100.x.y.z)')
     ap.add_argument('--phone-port', type=int, default=PORT_PHONE_DEFAUT)
     ap.add_argument('--local-port', type=int, default=PORT_LOCAL_DEFAUT,
-                    help='0 = port Ã©phÃ©mÃ¨re (affichÃ© au dÃ©marrage)')
+                    help='0 = port éphémère (affiché au démarrage)')
     ap.add_argument('--bind', default='127.0.0.1')
     ap.add_argument('--token', default=os.environ.get('ROVER_TOKEN', ''),
-                    help='exige `auth <token>` cÃ´tÃ© client local (dÃ©faut : aucun)')
+                    help='exige `auth <token>` côté client local (défaut : aucun)')
     ap.add_argument('--heartbeat', type=float, default=3.0)
     ap.add_argument('--hb-timeout', type=float, default=3.0)
     ap.add_argument('--e2e', type=float, default=5.0, help='sonde bout-en-bout (s), 0 = jamais')
@@ -986,13 +986,13 @@ def main(argv=None):
     ap.add_argument('--max-retry', type=int, default=0, help='0 = infini')
     ap.add_argument('--no-queue', action='store_true')
     ap.add_argument('--no-stop-on-leave', action='store_true')
-    ap.add_argument('--cmd', action='append', default=[], help='commande Ã  soumettre (rÃ©pÃ©table)')
+    ap.add_argument('--cmd', action='append', default=[], help='commande à soumettre (répétable)')
     ap.add_argument('--cmd-delay', type=float, default=0.0)
     ap.add_argument('--duration', type=float, default=0.0, help='0 = infini')
-    ap.add_argument('--simulate', action='store_true', help='faux tÃ©lÃ©phone local')
+    ap.add_argument('--simulate', action='store_true', help='faux téléphone local')
     ap.add_argument('--sim-port', type=int, default=0)
-    ap.add_argument('--sim-drop', action='append', default=[], help='fenÃªtre "debut:duree" (s)')
-    ap.add_argument('--sim-latency', type=float, default=0.0, help='latence ajoutÃ©e (ms)')
+    ap.add_argument('--sim-drop', action='append', default=[], help='fenêtre "debut:duree" (s)')
+    ap.add_argument('--sim-latency', type=float, default=0.0, help='latence ajoutée (ms)')
     ap.add_argument('--verbose', action='store_true')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
@@ -1004,7 +1004,7 @@ def main(argv=None):
         faux.start()
         time.sleep(0.2)
         host, port = faux.host, faux.port
-        log('simulation : faux tÃ©lÃ©phone sur %s:%d (pertes=%s, latence=%.0f ms)'
+        log('simulation : faux téléphone sur %s:%d (pertes=%s, latence=%.0f ms)'
             % (host, port, drops or 'aucune', args.sim_latency), force=True)
     else:
         if not args.phone:
@@ -1012,7 +1012,7 @@ def main(argv=None):
             return 1
         host, port = args.phone, args.phone_port
         if args.bind not in ('127.0.0.1', 'localhost'):
-            log('ATTENTION : Ã©coute sur %s â€” le CDC du rover n\'a AUCUNE auth, '
+            log('ATTENTION : écoute sur %s — le CDC du rover n\'a AUCUNE auth, '
                 'ne jamais exposer ce port hors de la machine locale' % args.bind, force=True)
 
     relais = None
@@ -1029,7 +1029,7 @@ def main(argv=None):
         if faux:
             faux.stop_fake()
         return 2
-    log('profil PC Ã  utiliser : 127.0.0.1:%d (lien cÃ¢ble USB)' % relais.local_port, force=True)
+    log('profil PC à utiliser : 127.0.0.1:%d (lien câble USB)' % relais.local_port, force=True)
 
     def soumettre():
         if args.cmd_delay > 0:
@@ -1048,7 +1048,7 @@ def main(argv=None):
             if fin is not None and time.time() >= fin:
                 break
     except KeyboardInterrupt:
-        log('arrÃªt demandÃ©', force=True)
+        log('arrêt demandé', force=True)
     finally:
         relais.stop()
         if faux:

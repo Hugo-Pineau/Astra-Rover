@@ -1,4 +1,4 @@
-# tests/run_tests.ps1 â€” tests HOST du firmware (gcc mingw, PAS le SDK Pico).
+# tests/run_tests.ps1 — tests HOST du firmware (gcc mingw, PAS le SDK Pico).
 #
 # Ces tests compilent les VRAIS sources de src/ (net.c, motors.c, ble_frag.c)
 # contre les mocks de tests/mock/ : ils tournent sur Windows, sans Pico, sans flash.

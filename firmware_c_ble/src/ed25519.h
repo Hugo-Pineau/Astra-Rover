@@ -1,4 +1,4 @@
-// ed25519.h â€” Ed25519 (RFC 8032) VERIFY uniquement + SHA-512, C11 pur, standalone
+// ed25519.h — Ed25519 (RFC 8032) VERIFY uniquement + SHA-512, C11 pur, standalone
 // (aucune dependance pico/lwIP : compilable en test host directement).
 //
 // Usage OTA : on signe cote PC le digest SHA-512 de l'image (pre-hash) :

@@ -1,11 +1,11 @@
-// tests/mock_stubs.c â€” simulation du materiel + des modules non testes (HOST uniquement).
+// tests/mock_stubs.c — simulation du materiel + des modules non testes (HOST uniquement).
 //
 // But : compiler les VRAIS sources (src/net.c, src/motors.c) sur gcc mingw pour
 // tester le protocole et le dead-man sans Pico. Ne JAMAIS inclure ce fichier
 // dans le build firmware (CMakeLists.txt ne reference pas tests/).
 //
 // Regle : on ne stubbe QUE ce qui n'est pas sous test.
-//   - src/motors.c est LINKÃ‰ (set_cons/get_cons/moteurs_stop/move_set reels)
+//   - src/motors.c est LINKÉ (set_cons/get_cons/moteurs_stop/move_set reels)
 //     -> les tests net.c voient la vraie consigne moteur.
 //   - I2C, temps, flash, WiFi, capteurs, macro, blackbox... sont simules ici.
 #include <stdio.h>

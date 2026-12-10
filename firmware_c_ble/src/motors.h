@@ -1,10 +1,10 @@
-// motors.h â€” driver moteurs Yahboom (carte 4CH @ 0x26, I2C0 GP4/GP5 @ 100 kHz).
+// motors.h — driver moteurs Yahboom (carte 4CH @ 0x26, I2C0 GP4/GP5 @ 100 kHz).
 //
 // Map registres (exemples officiels Yahboom, moteurs.py / test_moteur.py / test_batterie.py) :
 //   0x07 = consigne vitesse 4 canaux : writeto_mem(0x26, 0x07, pack(">hhhh", m1,m2,m3,m4))
 //          int16 big-endian, clamp [-3600..3600]
 //   0x08 = batterie : readfrom_mem(0x26, 0x08, 2), (b0<<8|b1)/10 = volts
-//   0x20+i = compteur encodeur roue i (4 octets int32 big-endian) â€” voir odo.h
+//   0x20+i = compteur encodeur roue i (4 octets int32 big-endian) — voir odo.h
 // Sens (moteurs.py) : avancer = 4x negatif ; droite = (-v,+v,+v,-v) ;
 //                      tourner_droite = (-v,-v,+v,+v).
 #pragma once
@@ -34,6 +34,7 @@ extern volatile uint32_t dernier_move;  // dead-man (core0)
 extern volatile int core1_pause;        // park core1 pendant les ecritures flash (OTA/cfg/blackbox/macros)
 extern volatile int core1_parked;       // accuse de reception du park
 extern volatile uint32_t core0_heartbeat;
+extern volatile uint32_t core1_loops;  // +1/tour boucle 100 Hz (diag gel core0/core1)
 // 1 = core1 zero la consigne avant de se parker (OTA, securite) ;
 // 0 = consigne conservee (black box / macros : operations flash courtes)
 extern volatile int park_zero_motors;

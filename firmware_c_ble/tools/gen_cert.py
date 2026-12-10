@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-gen_cert.py â€” genere le certificat + la cle prive EMBARQUES du canal TLS du rover
+gen_cert.py — genere le certificat + la cle prive EMBARQUES du canal TLS du rover
 (option CMake ROVER_TLS, port 4243, altcp_tls + mbedTLS cote firmware).
 
 Certificat AUTO-SIGNE, CN=astra-rover, courbe ECDSA P-256 (secp256r1),
@@ -43,7 +43,7 @@ import subprocess
 import sys
 
 # ---------------------------------------------------------------------------
-# Courbe ECDSA P-256 (secp256r1) â€” moteur python pur
+# Courbe ECDSA P-256 (secp256r1) — moteur python pur
 # ---------------------------------------------------------------------------
 P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 A = P - 3
@@ -364,7 +364,7 @@ def main():
         engine = "python pur (ECDSA P-256 + DER/X.509 maison, stdlib)"
 
     header = (
-        "// tls_cert.h â€” GENERE par tools/gen_cert.py, ne pas editer a la main.\n"
+        "// tls_cert.h — GENERE par tools/gen_cert.py, ne pas editer a la main.\n"
         "// Certificat auto-signe CN=%s, ECDSA P-256, sha256WithECDSAEncryption,\n"
         "// valide %d jours, embarque en DER (mbedtls_x509_crt_parse / mbedtls_pk_parse_key\n"
         "// comprennent le DER sans PEM/base64 -> flash economisee).\n"

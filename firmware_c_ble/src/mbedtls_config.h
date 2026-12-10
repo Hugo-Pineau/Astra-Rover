@@ -1,4 +1,4 @@
-// mbedtls_config.h â€” configuration MINIMALE de mbedTLS 2.28.8 pour le canal TLS
+// mbedtls_config.h — configuration MINIMALE de mbedTLS 2.28.8 pour le canal TLS
 // du rover (option CMake ROVER_TLS=ON, port 4243, altcp_tls).
 // Selectionnee via PICO_MBEDTLS_CONFIG_FILE dans CMakeLists.txt (MBEDTLS_CONFIG_FILE).
 //

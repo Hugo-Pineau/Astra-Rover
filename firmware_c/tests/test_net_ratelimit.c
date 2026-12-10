@@ -1,4 +1,4 @@
-// tests/test_net_ratelimit.c â€” tests HOST (gcc mingw) du rate-limit et de la
+// tests/test_net_ratelimit.c — tests HOST (gcc mingw) du rate-limit et de la
 // securite "stop" de src/net.c (fix "touches actives / stop perdu").
 //
 // Compile/Lance : tests/run_tests.ps1 (gcc mingw) :
@@ -6,7 +6,7 @@
 //       tests/mock_stubs.c tests/test_net_ratelimit.c src/net.c src/motors.c
 //       -o test_net_ratelimit
 //
-// On appelle net_handle_line_remote() â€” la VRAIE porte d'entree TCP/TLS/BLE â€”
+// On appelle net_handle_line_remote() — la VRAIE porte d'entree TCP/TLS/BLE —
 // et on observe : les compteurs host de net.c, la consigne moteur reelle
 // (set_cons/moteurs_stop de src/motors.c, linke), et la fifo TX.
 #include <stdio.h>

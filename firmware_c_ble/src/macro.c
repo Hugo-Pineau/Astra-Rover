@@ -1,4 +1,4 @@
-// macro.c â€” macros de commandes (rec/play) en RAM + persistance flash optionnelle
+// macro.c — macros de commandes (rec/play) en RAM + persistance flash optionnelle
 // dans le secteur 0x1EF000 (dernier secteur du bloc black box, 64 Ko) :
 //   page 0 = header (magic 'MAC1', crc16 sur [8..4096), nmacro u16 @6)
 //   pages 1..15 = flux : par macro { name[16], n u32, puis n x { t_ms u32, len u8, cmd[len] } }

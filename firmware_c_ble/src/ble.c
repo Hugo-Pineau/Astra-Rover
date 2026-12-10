@@ -1,4 +1,4 @@
-// ble.c â€” canal BLE principal du rover : Nordic UART Service (NUS) sur le CYW43.
+// ble.c — canal BLE principal du rover : Nordic UART Service (NUS) sur le CYW43.
 //
 // VARIANTE firmware_c_ble (lien PC -> Tailscale -> telephone -> BLE -> rover) :
 // ce fichier differe de firmware_c/src/ble.c par 5 points, tous orientes debit :
@@ -45,6 +45,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "hardware/watchdog.h"
 
 #include "btstack.h"
 #include "ble/gatt-service/nordic_spp_service_server.h"
@@ -69,11 +70,14 @@
 #define BLE_ADV_NAME "AstraRover"
 
 static hci_con_handle_t ble_con = HCI_CON_HANDLE_INVALID;
+static btstack_timer_source_t param_timer;          // update de params DIFFERE (anti-collision 0x23)
+static hci_con_handle_t param_handle = HCI_CON_HANDLE_INVALID;
 static int ble_notify_on = 0;                       // CCCD TX enable par le central
 static uint16_t ble_mtu_cur = ATT_DEFAULT_MTU;      // MTU ATT negocie (23 tant que pas d'echange)
 static btstack_packet_callback_registration_t hci_event_reg;
 static btstack_context_callback_registration_t can_send_reg;
 static int can_send_pending = 0;                    // une requete CAN_SEND_NOW en vol
+static uint32_t cs_t0 = 0;                          // garde-fou : CAN_SEND_NOW perdu
 static int drop_pending = 0;                        // auth KO : deconnexion apres flush
 static uint32_t drop_t0 = 0;
 
@@ -112,7 +116,13 @@ static void ble_tx_pump(void) {
     if (ble_con == HCI_CON_HANDLE_INVALID || !ble_notify_on) return;
     size_t mtu = att_server_get_mtu(ble_con);
     if (mtu < ATT_DEFAULT_MTU) mtu = ATT_DEFAULT_MTU;      // 23 mini (spec)
-    while (tx_tail != tx_head) {
+    // BUDGET : ce handler tourne DANS hci_transport_cyw43_process() (boucle
+    // do/while(has_work) du SDK) et chaque send = une ecriture SPI reentrante.
+    // Sans budget, une file pleine peut entretenir cette boucle tres longtemps
+    // -> core0 fige dans cyw43_arch_poll() -> reset watchdog.
+    int budget = BLE_TX_FIFO_N * 4;
+    while (tx_tail != tx_head && budget-- > 0) {
+        watchdog_update();
         const char *s = ble_tx[tx_tail];
         ble_frag_t f;
         ble_frag_begin(&f, s, strlen(s), mtu);              // chunk = min(mtu,247) - 3
@@ -120,7 +130,11 @@ static void ble_tx_pump(void) {
         const char *p = NULL;
         size_t n = 0;
         while (ble_frag_next(&f, &p, &n)) {
-            if (nordic_spp_service_server_send(ble_con, (const uint8_t *)p, (uint16_t)n) != 0) {
+            // marqueur diag : localise le gel eventuel dans le chemin TX HCI
+            printf("txS> %u\n", (unsigned)n);
+            int snd = nordic_spp_service_server_send(ble_con, (const uint8_t *)p, (uint16_t)n);
+            printf("txS< %d\n", snd);
+            if (snd != 0) {
                 tx_off = f.off - n;    // ce morceau n'est pas parti : on le rejouera
                 return;
             }
@@ -176,6 +190,37 @@ static void ble_spp_handler(uint8_t packet_type, uint16_t channel, uint8_t *pack
     }
 }
 
+// Advertisement : flags (LE general discoverable, BR/EDR non supporte) + nom complet.
+// ATTENTION : le 1er octet d'une structure AD = nb d'octets QUI SUIVENT (type inclus).
+// "AstraRover" = 10 caracteres -> 1 (type 0x09) + 10 = 11 = 0x0B. Un 0x0C faisait lire
+// 1 octet hors du tableau : structure malformee, le nom n'etait jamais decode par les
+// scanners (le paquet partait, mais sans nom exploitable).
+static const uint8_t adv_data[] = {
+    0x02, BLUETOOTH_DATA_TYPE_FLAGS, 0x06,
+    0x0B, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME, 'A','s','t','r','a','R','o','v','e','r'
+};
+
+// Scan response : UUID 128 bits du service NUS 6E400001-B5A3-F393-E0A9-E50E24DCCA9E
+// (petit-boutiste) pour les scanners qui filtrent par service.
+static const uint8_t scan_rsp_data[] = {
+    0x11, BLUETOOTH_DATA_TYPE_COMPLETE_LIST_OF_128_BIT_SERVICE_CLASS_UUIDS,
+    0x9E,0xCA,0xDC,0x24,0x0E,0xE5,0xA9,0xE0,
+    0x93,0xF3,0xA3,0xB5,0x01,0x00,0x40,0x6E
+};
+_Static_assert(sizeof(adv_data) <= 31, "paquet adv > 31 octets : tronque/refuse par le controleur");
+_Static_assert(sizeof(scan_rsp_data) <= 31, "scan response > 31 octets");
+
+// Update des params de connexion DIFFERE de 5 s apres la connexion : une
+// demande immediate entre en collision (status 0x23 = procedure deja en cours,
+// typiquement initignee par Android juste apres le connect).
+static void param_update(btstack_timer_source_t *ts) {
+    (void)ts;
+    if (param_handle == HCI_CON_HANDLE_INVALID) return;
+    // intervalle 30-50 ms, latence 0, supervision timeout 10 s
+    int err = gap_request_connection_parameter_update(param_handle, 24, 40, 0, 1000);
+    printf("BLE: demande params differee err=%d\n", err);
+}
+
 static void ble_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     UNUSED(channel);
     UNUSED(size);
@@ -186,8 +231,15 @@ static void ble_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 // re-arm de l'advertising (idempotent ; couvre un eventuel
                 // hard recover CYW43 qui re-init btstack)
+                bd_addr_t a, no;
+                gap_local_bd_addr(a);
+                memset(no, 0, sizeof(no));
+                gap_advertisements_set_params(0x0030, 0x0030, 0, 0, no, 0x07, 0x00);
+                gap_advertisements_set_data(sizeof(adv_data), (uint8_t *)adv_data);
+                gap_scan_response_set_data(sizeof(scan_rsp_data), (uint8_t *)scan_rsp_data);
                 gap_advertisements_enable(1);
-                printf("BLE: HCI working, advertising \"%s\"\n", BLE_ADV_NAME);
+                printf("BLE: HCI working, advertising \"%s\" addr=%s\n",
+                       BLE_ADV_NAME, bd_addr_to_str(a));
             }
             break;
         case HCI_EVENT_META_GAP:
@@ -199,12 +251,12 @@ static void ble_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
                 tx_off = 0;
                 can_send_pending = 0;
                 net_ble_reset();               // auth BLE retombe a 0
-                // (3) connection interval court : demande au master (le telephone).
-                // Sans effet si le central refuse (iOS < 15 ms, cf config.h) ; le
-                // rover reste alors a l'intervalle choisi par le central.
-                gap_update_connection_parameters(ble_con, BLE_CONN_INTERVAL_MIN,
-                                                BLE_CONN_INTERVAL_MAX, BLE_CONN_LATENCY,
-                                                BLE_CONN_TIMEOUT);
+                // (3) connection interval court : demande DIFFEREE (timer 5 s) pour
+                // eviter la collision de procedures (status 0x23) avec l'init Android.
+                param_handle = ble_con;
+                btstack_run_loop_set_timer_handler(&param_timer, param_update);
+                btstack_run_loop_set_timer(&param_timer, 5000);
+                btstack_run_loop_add_timer(&param_timer);
                 ble_send_line("hello\n");      // le client doit repondre "auth <ROVER_TOKEN>"
                 printf("BLE: connecte con=0x%04x (interval demande %u-%u x1.25ms)\n",
                        (unsigned)ble_con, (unsigned)BLE_CONN_INTERVAL_MIN,
@@ -219,10 +271,10 @@ static void ble_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
                 if (st == ERROR_CODE_SUCCESS) {
                     uint16_t itv = hci_subevent_le_connection_update_complete_get_conn_interval(packet);
                     uint32_t us100 = (uint32_t)itv * 125u;    // 1,25 ms en centiemes de ms
-                    printf("BLE: interval effectif %lu.%02lu ms (latency %u, timeout %u0 ms)\n",
+                    printf("BLE: interval effectif %lu.%02lu ms (latency %u, timeout %u ms)\n",
                            (unsigned long)(us100 / 100u), (unsigned long)(us100 % 100u),
                            (unsigned)hci_subevent_le_connection_update_complete_get_conn_latency(packet),
-                           (unsigned)hci_subevent_le_connection_update_complete_get_supervision_timeout(packet));
+                           (unsigned)(10u * hci_subevent_le_connection_update_complete_get_supervision_timeout(packet)));
                 } else {
                     printf("BLE: connection update refuse (status 0x%02x) -> interval du central\n",
                            (unsigned)st);
@@ -250,28 +302,35 @@ static void ble_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
                 tx_off = 0;
                 can_send_pending = 0;
                 drop_pending = 0;
+                param_handle = HCI_CON_HANDLE_INVALID;
+                btstack_run_loop_remove_timer(&param_timer);
                 net_ble_reset();
                 if (!net_any_client()) {        // plus aucun client (TCP ni BLE)
                     scan_stop_all_silent();     // pas de scan fantome sans client
                     moteurs_stop();             // plus aucun client -> moteurs a 0
                 }
-                printf("BLE: deconnecte\n");
+                printf("BLE: deconnecte raison=0x%02x\n",
+                       (unsigned)hci_event_disconnection_complete_get_reason(packet));
             }
             break;
         case ATT_EVENT_CAN_SEND_NOW:
             can_send_pending = 0;
             ble_tx_pump();
             break;
+        case HCI_EVENT_COMMAND_COMPLETE: {
+            // trace des commandes LE (OGF 0x08) : status 0x00 = acceptee par le
+            // controleur. Sans ce log, "advertising" ne prouve pas l'emission.
+            uint16_t op = hci_event_command_complete_get_command_opcode(packet);
+            if ((op >> 10) == 0x08) {
+                printf("BLE: HCI cmd 0x%04x status 0x%02x\n", (unsigned)op,
+                       (unsigned)hci_event_command_complete_get_return_parameters(packet)[0]);
+            }
+            break;
+        }
         default:
             break;
     }
 }
-
-// Advertisement : flags (LE general discoverable, BR/EDR non supporte) + nom complet.
-static const uint8_t adv_data[] = {
-    0x02, BLUETOOTH_DATA_TYPE_FLAGS, 0x06,
-    0x0C, BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME, 'A','s','t','r','a','R','o','v','e','r'
-};
 
 void ble_init(void) {
     l2cap_init();
@@ -305,6 +364,7 @@ void ble_init(void) {
     memset(null_addr, 0, sizeof(null_addr));
     gap_advertisements_set_params(0x0030, 0x0030, 0, 0, null_addr, 0x07, 0x00);
     gap_advertisements_set_data(sizeof(adv_data), (uint8_t *)adv_data);
+    gap_scan_response_set_data(sizeof(scan_rsp_data), (uint8_t *)scan_rsp_data);
     gap_advertisements_enable(1);
 
     hci_event_reg.callback = &ble_packet_handler;
@@ -314,6 +374,26 @@ void ble_init(void) {
     hci_power_control(HCI_POWER_ON);   // demarre le BT du CYW43 (partage avec le WiFi)
     printf("BLE: NUS init, annonce \"%s\" (6E400001-B5A3-F393-E0A9-E50E24DCCA9E) MTU cible %u\n",
            BLE_ADV_NAME, (unsigned)BLE_ATT_MTU_MAX);
+}
+
+// A rappeler apres un wifi_hard_recover() : cyw43_arch_deinit() -> btstack_cyw43_deinit()
+// fait hci_power_control(HCI_POWER_OFF) + hci_close() (handlers et etat perdus, firmware
+// BT du CYW43 efface par le pulse WL_REG_ON), puis cyw43_arch_init() re-init btstack SANS
+// re-poser nos parametres. Sans cet appel, l'advertising est mort definitivement alors
+// que le WiFi/AP revit normalement.
+void ble_reinit(void) {
+    ble_con = HCI_CON_HANDLE_INVALID;
+    ble_notify_on = 0;
+    ble_mtu_cur = ATT_DEFAULT_MTU;
+    ble_rxlen = 0;
+    tx_head = tx_tail = 0;
+    tx_off = 0;
+    can_send_pending = 0;
+    drop_pending = 0;
+    drop_t0 = 0;
+    net_ble_reset();          // l'auth BLE retombe a 0
+    ble_init();               // re-pose l2cap/sm/att/NUS + adv + handler + power ON
+    printf("BLE: reinit apres hard recover CYW43\n");
 }
 
 // Boucle principale core0 (non bloquant) : demande CAN_SEND_NOW si des reponses
@@ -335,7 +415,24 @@ void ble_poll(void) {
     if (ble_con != HCI_CON_HANDLE_INVALID && ble_notify_on &&
         tx_tail != tx_head && !can_send_pending) {
         can_send_pending = 1;
+        cs_t0 = time_us_32();
         nordic_spp_service_server_request_can_send_now(&can_send_reg, ble_con);
+    }
+    // garde-fou : CAN_SEND_NOW perdu => TX morte sans reset (lien muet).
+    // On re-arme au bout de 5 s au lieu de rester bloque a vie.
+    if (can_send_pending && (int32_t)(time_us_32() - cs_t0) > 5000000) {
+        printf("BLE: CAN_SEND_NOW perdu -> re-armement\n");
+        can_send_pending = 0;
+    }
+    // watchdog 60 s : l'adv ne peut etre vivant que si btstack est WORKING
+    {
+        static uint32_t last_chk = 0;
+        uint32_t now = time_us_32();
+        if ((int32_t)(now - last_chk) > 60000000) {
+            last_chk = now;
+            if (hci_get_state() != HCI_STATE_WORKING)
+                printf("BLE: DOWN (hci_state=%d)\n", (int)hci_get_state());
+        }
     }
 }
 

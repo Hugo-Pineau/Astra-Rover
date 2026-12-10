@@ -1,4 +1,4 @@
-// tests/mock/pico/stdlib.h â€” mock minimal du SDK Pico pour les tests HOST (gcc mingw).
+// tests/mock/pico/stdlib.h — mock minimal du SDK Pico pour les tests HOST (gcc mingw).
 // Ne sert QUE hors cible : temps fake, barrieres, wake/sev neutres.
 #pragma once
 #include <stdint.h>
@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
-// Temps : implemente par le test (temps SIMULE, deterministe) â€” voir mock_time.c
+// Temps : implemente par le test (temps SIMULE, deterministe) — voir mock_time.c
 uint32_t time_us_32(void);
 uint64_t time_us_64(void);
 void sleep_ms(uint32_t ms);

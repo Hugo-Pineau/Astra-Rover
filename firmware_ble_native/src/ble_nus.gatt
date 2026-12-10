@@ -1,0 +1,13 @@
+// GATT database BLE du rover : GAP (nom "AstraRover") + Nordic UART Service (NUS).
+// Genere en ble_nus.h par compile_gatt.py au build (voir CMakeLists.txt).
+//
+// MTU : la taille de l'ATT MTU n'est PAS decrite dans un fichier .gatt (c'est un
+// parametre de la couche ATT/L2CAP, pas un attribut) : rien a declarer ici pour
+// passer de 23 a 247. Le MTU 247 de la variante firmware_c_ble se regle dans
+// src/btstack_config.h (ATT_REQUEST_BUFFER_SIZE 247) + src/ble.c
+// (l2cap_set_max_le_mtu) ; la characteristic TX NUS (6E400003-...) envoie alors
+// 244 octets utiles par notification (voir ble_tx_pump / ble_frag.c).
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ, "AstraRover"
+
+#import <nordic_spp_service.gatt>

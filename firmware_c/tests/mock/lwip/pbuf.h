@@ -1,4 +1,4 @@
-// tests/mock/lwip/pbuf.h â€” mock host (net.c : p->tot_len, p->len, pbuf_free).
+// tests/mock/lwip/pbuf.h — mock host (net.c : p->tot_len, p->len, pbuf_free).
 #pragma once
 #include <stdint.h>
 

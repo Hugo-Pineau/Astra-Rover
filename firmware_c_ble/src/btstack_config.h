@@ -1,4 +1,4 @@
-// btstack_config.h â€” config BTstack pour le rover (Pico W / CYW43, BLE peripheral uniquement).
+// btstack_config.h — config BTstack pour le rover (Pico W / CYW43, BLE peripheral uniquement).
 // Lu par btstack.h (#include "btstack_config.h") ; place dans src/ (include path de rover_fw).
 #ifndef _ROVER_BTSTACK_CONFIG_H
 #define _ROVER_BTSTACK_CONFIG_H
@@ -15,7 +15,7 @@
 #define HCI_ACL_PAYLOAD_SIZE (1021 + 4)
 #define HCI_ACL_CHUNK_SIZE_ALIGNMENT 4
 
-// ---- ATT MTU 247 (244 octets utiles par notification) â€” variante BLE ----
+// ---- ATT MTU 247 (244 octets utiles par notification) — variante BLE ----
 // btstack 1.6.2 (pico-sdk) n'expose AUCUNE macro ATT_DEFAULT_MTU configurable :
 // `#define ATT_DEFAULT_MTU 23` est en dur dans bluetooth.h (l.745) et ecraserait
 // une definition ici. Le seul levier officiel est ATT_REQUEST_BUFFER_SIZE

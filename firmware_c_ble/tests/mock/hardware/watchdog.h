@@ -1,4 +1,4 @@
-// tests/mock/hardware/watchdog.h â€” mock host : watchdog compte les appels.
+// tests/mock/hardware/watchdog.h — mock host : watchdog compte les appels.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>

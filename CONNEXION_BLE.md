@@ -542,3 +542,80 @@ py infra\pc\relay_check.py --host 127.0.0.1 --port 14243 --pings 30
 py -3.12 %TEMP%\astra_rover\test_rover_ble_relay.py          # 48/48
 py -3.12 -m py_compile app\rover_ble_relay.py
 ```
+
+
+---
+
+## 15. Firmware `firmware_ble_native` (10/12/2026) : réécriture 100% BLE, lien stable
+
+### 15.1 Pourquoi une réécriture
+
+La variante `github/firmware_c_ble` (firmware WiFi avec canal BLE greffé) souffrait d'un gel
+de core0 reproductible : le lien BLE tombait toutes les ~13-30 s (status=8 côté téléphone),
+et le Pico se réinitialisait en `reset cause: wd=1` (watchdog). Trois itérations de
+diagnostic (marqueurs `hb` 1 Hz, `txS>/HTX>/BWT>/HWB>` dans le chemin HCI du SDK) ont montré :
+
+- le gel suivait systématiquement le **premier paquet RX après une période d'inactivité**
+  (le paquet `auth` juste après le CCCD enable) ;
+- les garde-fous ajoutés (attentes DMA bornées dans `cyw43_bus_pio_spi.c`, boucle HCI
+  bornée `PICO_BTSTACK_CYW43_MAX_HCI_PROCESS_LOOP_COUNT=32`, ioctls 20 ms) n'ont pas
+  suffi — le gel se situait dans l'interation boucle principale / `cyw43_arch_poll()` /
+  btstack, héritée de l'architecture WiFi (lwIP poll).
+
+La réécriture `github/firmware_ble_native` repart d'une base minimale :
+
+- **`pico_cyw43_arch_none`** (threadsafe_background) : le SDK pilote BTstack dans son
+  propre contexte d'interruption basse priorité ; la boucle principale n'appelle
+  **jamais** `cyw43_arch_poll()`. Plus aucun lwIP/TCP/mDNS/HTTP/OTA/blackbox/macro/cfgstore.
+- **adv ré-armé à chaque déconnexion** (le firmware_c_ble ne le faisait qu'au
+  `HCI_STATE_WORKING` : après une chute, l'annonce restait muette des minutes entières).
+- **aucune demande de mise à jour des paramètres de connexion** (le build 16:16 la
+  diffèrait de 5 s ; le lien tombait exactement ~10 s après l'update appliquée).
+- **aucun printf dans les handlers btstack** (contexte IRQ) : tout passe par des anneaux
+  single-producer/single-consumer ; le main consomme et imprime.
+- bug fixé en cours de route : `getchar_timeout_us(0)` rend `PICO_ERROR_TIMEOUT` (et non
+  `PICO_ERROR_NO_DATA`) quand il n'y a rien — comparer à la mauvaise constante figeait la
+  boucle dans la console USB (garbage 0xFF + `err unknown` sur toute commande).
+
+### 15.2 Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `github/firmware_ble_native/CMakeLists.txt` | build minimal (`pico_cyw43_arch_none` + `pico_btstack_ble` + `pico_btstack_cyw43`), GATT généré |
+| `src/main.c` | init + boucle courte : événements BLE, commandes, dead-man, console USB, LED 1 Hz, hb 5 s |
+| `src/ble_link.c/.h` | serveur NUS : anneaux RX/TX/événements, pump TX borné (budget 4 notifications), timer btstack 10 ms |
+| `src/cmd.c/.h` | `auth <token>`, `ping`, `status`, `stop`, `move vx vy w`, `mot c0..c3`, `speed [pct]`, `bat`, `help`, `reboot` |
+| `src/motors.c/.h` | Yahboom 4CH I2C0 @0x26, rampe asymétrique, dead-man 500 ms, batterie reg 0x08, core1 100 Hz |
+| `src/ble_nus.gatt`, `src/btstack_config.h`, `src/ble_frag.c/.h` | repris de `firmware_c_ble` (prouvés) |
+| `src/config.h` | `NATIVE_TOKEN` (**en dur** : `ASTRA-CHANGE-ME-7f3d9a2c` — pas de cfgstore) |
+
+### 15.3 Build / flash / chaîne
+
+```powershell
+# build ( UF2 dans build\rover_fw.uf2, ~334 Ko )
+powershell -ExecutionPolicy Bypass -File github\firmware_ble_native\build_ble_native.ps1
+
+# flash BOOTSEL : copier l'UF2 sur C:\temp\rover_fw_BUILD1413_blefix.uf2 puis
+py -3.12 C:\temp\watch_rpi.py     # appuyer BOOTSEL + rebrancher le Pico W
+
+# chaîne inchangée : relais PC puis client
+py app\rover_ble_relay.py --phone 100.75.57.23 --verbose
+py app\client_pc.py --host 127.0.0.1 --port 14243 --cmd status
+```
+
+Le token applicatif est identique à celui du téléphone (`SharedPreferences rover/token`)
+et du relais : `ASTRA-CHANGE-ME-7f3d9a2c`. Le profil `ble` de `app/rover_conn.py`
+(127.0.0.1:14243) est ajouté au sélecteur de `rover_app.py`.
+
+### 15.4 Tests du 10/12/2026 (build 18:02, tous réussis)
+
+| Test | Résultat |
+|---|---|
+| Lien BLE : connexion + auth + MTU 247 | `ble=1 auth=1`, aucune chute (l'ancien tenait ~14 s) |
+| Rover sans reset | `up=500 s` continu, aucun `wd=1` |
+| `status` en boucle via 14243 | **20/20 OK** (3 s d'intervalle) |
+| `move 25 0 0` (roues en l'air) | `ok move`, consignes `-175` sur 4 canaux, moteurs tournent |
+| Dead-man 500 ms | arrêt auto confirmé (cons repassent à 0) |
+| `stop` | `ok stop`, cons=0 |
+| Chute BLE (force-stop du service Android pendant `move`) | moteurs coupés, `ble=0` détecté en < 2 s |
+| Redémarrage du service Android | reconnexion automatique, `ok status` à nouveau à travers tout le pont |

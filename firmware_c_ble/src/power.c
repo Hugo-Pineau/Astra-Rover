@@ -1,4 +1,4 @@
-// power.c â€” basse consommation / power-save CYW43 / sleep logiciel (chantier q-lowpower).
+// power.c — basse consommation / power-save CYW43 / sleep logiciel (chantier q-lowpower).
 //
 // Pourquoi un SLEEP LOGICIEL et pas un dormant XOSC reel (xosc_dormant) :
 //  - pico-sdk 2.1.1 n'a PLUS les helpers sleep_goto_dormant_until_* (pico_sleep a disparu
@@ -18,7 +18,7 @@
 //     CYW43 + reboot au reveil, mais UNIQUEMENT apres tests materiel.
 //
 // Regles : tout tourne sur core0 dans la boucle principale (serveur_tcp) via power_poll()
-// (1 Hz) et power_do_sleep() â€” JAMAIS dans un callback lwIP. power_touch() n'est appele
+// (1 Hz) et power_do_sleep() — JAMAIS dans un callback lwIP. power_touch() n'est appele
 // que depuis cmd_handle_line / tcp_accept_cb (pose un volatile, pattern req_* etabli).
 #include "config.h"
 #include "power.h"

@@ -1,4 +1,4 @@
-// tests/mock/pico/cyw43_arch.h â€” mock host (tests gcc mingw uniquement).
+// tests/mock/pico/cyw43_arch.h — mock host (tests gcc mingw uniquement).
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>

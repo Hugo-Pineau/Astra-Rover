@@ -1,4 +1,4 @@
-// tests/mock/lwip/netif.h â€” mock host (net.c/httpd_min.c : IP locale).
+// tests/mock/lwip/netif.h — mock host (net.c/httpd_min.c : IP locale).
 #pragma once
 #include <stdint.h>
 

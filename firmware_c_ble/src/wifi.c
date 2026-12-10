@@ -1,5 +1,5 @@
-// wifi.c â€” gestion WiFi du Pico W (CYW43, lwIP poll, NO_SYS=1, tout sur core0).
-// FUSION : table SSID mutable persistÃ©e (p-conf) + ssid/ip courants (p-alertes)
+// wifi.c — gestion WiFi du Pico W (CYW43, lwIP poll, NO_SYS=1, tout sur core0).
+// FUSION : table SSID mutable persistée (p-conf) + ssid/ip courants (p-alertes)
 // + AP force BOOTSEL (p-secu) + reset mDNS/HTTP dans hard recover (p-netplus).
 #include "config.h"
 #include "wifi.h"
@@ -321,9 +321,9 @@ bool wifi_hard_recover(void) {
     if (srv_pcb) {
         tcp_accept(srv_pcb, NULL);                             // detache le callback avant close
         if (tcp_close(srv_pcb) != ERR_OK) tcp_abort(srv_pcb);  // ferme le listen proprement
-        srv_pcb = NULL;                                         // sinon port 4242 reste bindÃ©
+        srv_pcb = NULL;                                         // sinon port 4242 reste bindé
     }
-    httpd_min_reset();   // idem pour le listen HTTP 8080 (sinon port reste bindÃ©)
+    httpd_min_reset();   // idem pour le listen HTTP 8080 (sinon port reste bindé)
     client_perdu();
     // guard : ne deinit que si le driver est initialise (sinon HardFault au 2e appel)
     if (cyw43_arch_async_context()) cyw43_arch_deinit();

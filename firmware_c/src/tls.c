@@ -1,4 +1,4 @@
-// tls.c â€” canal de controle CHIFFRE optionnel (option CMake ROVER_TLS=ON).
+// tls.c — canal de controle CHIFFRE optionnel (option CMake ROVER_TLS=ON).
 // Serveur TLS sur le port TLS_PORT (4243) via altcp_tls + mbedTLS 2.28, A COTE
 // du serveur TCP plain 4242 (jamais de remplacement : compat OTA frp + appli).
 //
@@ -251,7 +251,7 @@ void tls_srv_init(void) {
     printf("Serveur TLS pret port %d (altcp_tls + mbedTLS, TLS 1.2 ECDHE-ECDSA-AES128-GCM)\n", TLS_PORT);
 }
 
-// vide la fifo TX vers le client TLS â€” boucle principale UNIQUEMENT
+// vide la fifo TX vers le client TLS — boucle principale UNIQUEMENT
 static void tls_tx_flush(void) {
     while (tls_cli && tx_tail != tx_head) {
         const char *s = tx_fifo[tx_tail];

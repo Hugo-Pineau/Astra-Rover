@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""selftest_gen_cert.py â€” valide les deux moteurs de gen_cert.py :
+"""selftest_gen_cert.py — valide les deux moteurs de gen_cert.py :
   1. genere un cert avec --force-pure-python dans un dossier temporaire ;
   2. charge cert+cle PEM dans un serveur ssl local (stdlib) ;
   3. s'y connecte en TLS en verifiant la chaine avec le cert comme cacert ;

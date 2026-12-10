@@ -1,4 +1,4 @@
-// tests/test_ble_frag.c â€” tests HOST (gcc mingw) de la fragmentation des
+// tests/test_ble_frag.c — tests HOST (gcc mingw) de la fragmentation des
 // notifications BLE (src/ble_frag.c, la MEME logique que ble_tx_pump sur cible).
 //
 // Compile/Lance : tests/run_tests.ps1 :

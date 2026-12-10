@@ -732,3 +732,550 @@ bouche selon état, boucle 16 ms.
 #### firmware_c/src/power.c (powersave opt-in + sleep logiciel)
 - L52 `ps_mode_str(m)` — mode → chaîne (« min »/« perf »/« off »).
 - L62 `ps_auto_engage(...)` / L74 `ps_select_mode(...)` — fonctions pures testables host : décision du PM auto (batterie, sans client, inactif ≥ 30 s, moteurs au repos) et choix du mode effectif.
+- L86 `static power_read_vbus_impl` / L94 `power_vbus` — lecture VBUS via GPIO du CYW43 (GP24 pris par le WiFi sur Pico W).
+- L98 `static ps_pm_value` / L107 `power_set_mode` / L114 `power_invalidate` / L116 `power_pm_mode` / L117 `power_auto_active` / L119 `power_pm_str` — application du PM CYW43 (ioctl SDIO, boucle principale uniquement) et accesseurs.
+- L129 `power_touch` / L130 `power_last_activity` — signalement d'activité pour le délai d'inactivité.
+- L132 `power_init` / L143 `power_poll` — init (VBUS + PM cfg) ; poll 1 Hz : relit VBUS, recalcule/réapplique le PM (répare un hard recover).
+- L169 `power_sleeping` / L170 `power_sleep_remaining` / L185 `int power_do_sleep(s)` — sleep logiciel bloquant : moteurs stop, core1 parké RAM, PM max, CPU 48 MHz, LED off, réveil timer/commande/client/BOOTSEL/VBUS, restauration complète.
+
+#### firmware_c/src/httpd_min.c (HTTP 8080 + CORS build 1415)
+- L52 `static tx_push` / L61 `tx_push_str` — empilement octets/chaîne dans le ring TX HTTP (troncature sécurisée).
+- L64 `static http_respond(...)` — construit une réponse HTTP complète (en-têtes CORS + body + Connection: close).
+- L82 `http_respond_json` / L88 `static query_has_token(q)` / L102 `static qparam` / L119 `static qint` / L128 `static clamp_l` — réponse JSON, vérification `token=`, extraction paramètres query, clamp.
+- L133 `page_index` / L159 `page_help` / L185 `page_status` — pages HTML pilotage, aide texte, JSON /status.json (bat, imu, ip, ssid, mode, uptime_s, fw, rssi, lockout).
+- L215 `static http_handle(path, query)` — aiguillage des endpoints (`/`, `/move`, `/stop`, `/speed`, `/status.json`, `/help`) après vérification du token (403 sinon).
+- L264 `static http_cli_reset_state` / L272 `http_close_cli` — reset état client / fermeture propre (callbacks détachés avant close).
+- L284 `static http_recv_cb` — callback lwIP recv : accumule la requête, parse méthode/URI/query, flag traité hors callback ; 204 pour OPTIONS (preflight CORS).
+- L342 `static http_err_cb` / L351 `static http_accept_cb` — erreur (RST/timeout) ; accept (un seul client HTTP à la fois).
+- L372 `httpd_min_init` / L386 `httpd_min_reset` / L395 `httpd_min_pump` — création listen 8080 / fermeture (hard recover) / boucle principale : recrée le listen si perdu, traite la requête (204/400/405/431), flush ring TX, ferme après envoi.
+
+#### firmware_c/src/tls.c (TLS 4243, compilé si ROVER_TLS=ON)
+- L53 `tls_is_connected` / L55 `tls_send_line` — état connexion / empilement fifo TX TLS.
+- L65 `static tls_client_oublie` / L77 `static tls_client_perdu` — reset état sans toucher au pcb / fermeture propre du pcb courant.
+- L90 `static tls_recv_cb` — callback altcp recv : alimente OTA binaire/hash si actif, découpe les lignes texte pour le parser commun.
+- L195 `static tls_err_cb` / L202 `static tls_accept_cb` — erreur (RST/handshake KO) ; accept client TLS unique + auth + « hello ».
+- L225 `tls_srv_init` / L255 `static tls_tx_flush` / L274 `tls_poll` — création serveur altcp_tls port 4243 (cert auto-signé DER embarqué) / vidage fifo TX / boucle principale (retry listen, flush OTA stagé, drop auth KO ou inactif > CLIENT_IDLE_S).
+
+#### firmware_c/src/ble.c (BLE NUS « AstraRover », compilé si ROVER_BLE=ON)
+- L56 `ble_send_line` / L65 `ble_is_connected` — empilement fifo TX BLE (notifications) / état connexion.
+- L71 `static ble_tx_pump` — envoi des lignes en attente en notifications NUS, fragmentées selon le MTU (ATT_EVENT_CAN_SEND_NOW).
+- L94 `static ble_spp_handler` — handler btstack NUS : octets RX (lignes → parser commun) + événements CCCD.
+- L135 `static ble_packet_handler` — événements HCI/ATT : ré-advertising, connexion LE (reset auth + « hello »), déconnexion (stop moteurs/scan si plus aucun client), CAN_SEND_NOW.
+- L194 `ble_init` / L222 `ble_poll` — init pile (L2CAP, SMP, GATT NUS) + advertising + BT on ; poll non bloquant (CAN_SEND_NOW, déconnexion après « err auth »).
+
+#### firmware_c/src/mdns_svc.c, clock.c, led.c
+- mdns_svc.c L23 `static mdns_add_all` / L42 `mdns_svc_start` / L48 `mdns_svc_restart` — annonce `astra-rover.local` + `_rover._tcp:4242` (UDP 5353), re-annonce après hard recover.
+- clock.c L26 `clock_sntp_cb` — callback SNTP : mémorise l'heure, pose un flag (jamais de rtc_set_datetime en callback). L33/L42 `days_from_civil`/`civil_from_days` — conversion date civile ↔ jours epoch (Hinnant). L55 `clock_init` / L72 `clock_sntp_start` / L90 `clock_poll` / L122 `clock_is_synced` / L124 `clock_ts_ms` / L136 `clock_format` — RTC 1 Hz, SNTP poll (pool.ntp.org, fallback DNS 1.1.1.1), application différée, ts ms, format ISO 8601.
+- led.c L10 `led_hw(on)` — pilote la GPIO LED du CYW43 (jamais depuis un callback lwIP ni l'autre core). L14 `led_update` — patterns (5 Hz erreur, 1 Hz warn, boot/wifi/AP/OTA/client) + flash prioritaire paquet < 100 ms.
+
+</details>
+
+### 7.9 Android (`android/app/src/main/java/com/astrarover/app/`) + webapp (`github/webapp/index.html`) : toutes les fonctions
+
+<details>
+<summary>📋 <b>Android (4 fichiers Kotlin) + webapp (JS) — ~45 fonctions</b> — cliquer pour déplier</summary>
+
+#### MainActivity.kt
+- L23 `class MainActivity` — Activité principale : visage animé (FaceView), télécommande 2 joysticks, serveur caméra MJPEG.
+- L39 `onCreate(savedInstanceState)` — init vue, restaure IP/token/cible push (SharedPreferences), branche boutons/joysticks, boucle `move` 20 Hz, permissions caméra, démarre MJPEG.
+- L57/L58 callbacks onglets — affichent visage (`showFace()`) ou contrôles (`showControls()`).
+- L60-61 callback `RoverLink.onState` — met à jour le statut et l'humeur du visage (HAPPY si connecté, ERROR sinon).
+- L68 callback `btnConnect` — enregistre IP/token, connecte ou déconnecte selon l'état.
+- L73 callback `btnStop` — remet joysticks et consignes à zéro, envoie `stop`.
+- L77-83 `SeekBar.OnSeekBarChangeListener` (`onProgressChanged`/`onStartTrackingTouch`/`onStopTrackingTouch`) — slider vitesse : affiche le % et envoie `speed` (clamp 15–40).
+- L85 callback `btnPush` — enregistre la cible push, démarre le push MJPEG vers elle, toast de confirmation.
+- L95/L101 callbacks `attachStick.onChange` — joystick gauche : vx/vy + regard du visage ; joystick droit : pivot w.
+- L107 `Thread { ... }` — boucle infinie : envoie `move(vx,vy,w)` à 20 Hz tant qu'un joystick est actif, visage MOVING.
+- L131 `showFace()` — onglet visage seul, paysage.
+- L140 `showControls()` — onglet télécommande, portrait.
+- L150 `attachStick(stick, knob, onChange)` — joystick tactile générique : dx/dy normalisés [-100,100], déplace le knob, notifie, `stop` au relâchement.
+- L151 `stick.setOnTouchListener` — événements DOWN/MOVE/UP/CANCEL (calcul déplacements, recentrage, délégation).
+- L173 `localIp()` — première IPv4 non-loopback de l'appareil (URL caméra pull affichée).
+- L188 `onDestroy()` — déconnecte le lien TCP et arrête le serveur MJPEG.
+
+#### FaceView.kt
+- L15 constructeur — initialise les peintures de la vue personnalisée.
+- L19 `enum State` — IDLE, HAPPY, MOVING, OBSTACLE, LOWBAT, ERROR.
+- L22 setter `state` — déclenche `invalidate()`.
+- L25 setters `lookX/lookY` — direction du regard [-1,1], déclenche le redessin.
+- L38 `onDraw(c)` — dessine fond/panneau arrondi, yeux avec clignement + pupilles suivant le regard, bouche selon l'état.
+- L109 `onAttachedToWindow()` — démarre la boucle d'animation (Handler 16 ms).
+- L114 `Runnable.run()` — invalide la vue toutes les 16 ms (~60 fps).
+
+#### RoverLink.kt
+- L13 constructeur(onState) — client TCP avec callback de changement d'état.
+- L27 `connect()` — Socket 4242, `auth <token>`, attend `ok auth`, envoie `speed 25`, lance readLoop/pollLoop.
+- L51 `disconnect()` — envoie `stop`, annule les coroutines, ferme la socket, notifie.
+- L59 `readLoop()` — lit les lignes reçues : relaie les `warn` au callback, signale la perte en fin de flux.
+- L73 `pollLoop()` — envoie `status` toutes les 2 s tant que connecté.
+- L80 `sendRaw(cmd)` — écrit une commande terminée par `\n`, synchronisé.
+- L86 `move(vx,vy,w)` / L87 `stop()` / L88 `speed(p)` — commandes vers le rover si connecté.
+
+#### MjpegServer.kt
+- L14 constructeur(port=8081) — serveur MJPEG paramétré par le port.
+- L24 `startPush()` — thread poussant le flux MJPEG vers `pushTarget` (PC:9090).
+- L29 callback thread push — écrit chaque frame JPEG en multipart vers le PC à ~15 fps.
+- L50 `start(onFrame)` — ouvre la caméra arrière, preview NV21 ~640x480, conversion JPEG, tampon, serveur HTTP d'acceptation.
+- L63 `Camera.setPreviewCallback` — NV21 → JPEG (YuvImage qualité 70), `onFrame` + tampon circulaire (3 frames).
+- L74/L78 threads accept/service — boucle d'acceptation ServerSocket, un thread de service par client.
+- L86 `serve(client)` — sert un client en multipart/x-mixed-replace ~15 fps, ferme proprement.
+- L111 `stop()` — arrête le push, ferme le serveur, libère la caméra, vide le tampon.
+
+#### github/webapp/index.html (JS)
+- L224 `const $ = id => ...` — raccourci getElementById.
+- L233 `saveCfg()` — enregistre IP+token en localStorage, construit `base=http://<IP>:8080`, loggue, lance la connexion.
+- L244 `log(msg, cls)` — ligne horodatée au journal visuel (120 lignes max, classes ok/err).
+- L256 `setConn(ok)` — pastille de connexion verte/rouge, affiche/masque cartes et STOP.
+- L267 `async api(path, params)` — GET HTTP avec `?token=`, retourne le JSON (ou `{http_<status>}`).
+- L276 `async connect()` — teste `/status.json` pour valider l'auth, applique le statut, loggue.
+- L294 `applyStatus(s)` — jauges (batterie seuils couleur, RSSI, mode, fw), bandeau LOCKOUT + stop auto si lockout.
+- L312 `setInterval(2000)` — polling `/status.json` toutes les 2 s, marque hors ligne si échec.
+- L322 `stickSet(dx, dy)` — joystick px → vx/vy [-100,100], déplace le knob, état actif.
+- L336 `stickReset()` — joystick au centre, vx/vy=0, recalcule rotation.
+- L342 `updateRot()` — consigne w (boutons rotatifs ×60, stick relâché uniquement).
+- L348/L355 pointerdown/pointermove — capture du pointeur, `stickSet` à chaque déplacement.
+- L360 `stickEnd(e)` — fin de toucher : libère le pointeur, centre le stick.
+- L369 `bindHold(id, dir)` — bouton rotation en mode maintien.
+- L371/L372 `on`/`off` — callbacks appui/relâchement des boutons rotatifs (`rotHeld`).
+- L383 `setInterval(50)` — envoi `/move` à 20 Hz tant que mouvement actif, `/stop` au relâchement.
+- L396 `setInterval(300)` dead-man — `stop` si mouvement actif sans envoi réussi depuis > 1,5 s.
+- L401 `async sendStop()` — appelle `/stop`, remet la consigne courante à zéro.
+- L407 callback `btnStop` — reset joystick/rotation, envoie STOP, loggue.
+- L415 callback `speedEl change` — affiche le % et envoie `/speed?p=`, loggue.
+
+</details>
+
+## 8. Connexion depuis Internet (ex-infra/CONNEXION_INTERNET.md)
+
+Le rover est une Pico W : **pas de client de tunnel embarqué** (pas de 4G, CGNAT) → le
+**téléphone embarqué est la passerelle**. Deux variantes, mêmes ports/protocole :
+
+| Variante | Chemin | Latence | Fichiers |
+|---|---|---|---|
+| **A — Tailscale** (recommandée, en place) | PC ─WireGuard─ tel ─hotspot─ rover | 10–40 ms direct (60–150 si DERP) | `infra/tailscale/` |
+| **B — VPS + frp** (plan B déterministe) | PC ─VPS:4242─ frps ══ frpc (tel) ─hotspot─ rover | 35–70 ms | `infra/frp/` |
+
+**Mise en service Tailscale (déjà faite)** : PC `100.88.201.6` annonce `10.194.178.0/24`
+(route approuvée) ; téléphone `100.75.57.23` accepte les routes ; hotspot « RoverPC »
+(10.194.178.x) hébergé par le téléphone ; rover = `10.194.178.52`. Test : `tailscale ping 10.194.178.52`.
+⚠️ Ne PAS activer « Bloquer les connexions hors VPN » sur le téléphone (ça couperait le hotspot).
+
+**Profils app PC** (`rover_conn.py` + `rover_conn.json`) : `local` (IP rover en direct),
+`tailnet` (100.x du téléphone), `relais` (IP VPS frp). Token via variable d'env `ROVER_TOKEN`.
+Test de bout en bout : `py infra\pc\relay_check.py --host <ip>` (auth + RTT + gigue + `status` + verdict).
+
+**Sécurité si exposition** : token obligatoire + `settoken`, tunnel frp chiffré
+(`transport.tls.enable=true`), OTA signée, ACL Tailscale limitées, Security List Oracle
+(7000/tcp + 4242/tcp) pour la variante B. **Ne jamais rejouer une consigne moteur après
+reconnexion** (le code ne le fait pas — volontaire).
+
+**Dépannage** : `no matching peer` Tailscale → vérifier `tailscale status` (relay « par » = DERP,
+route bien présente des deux côtés) ; déconnexion toutes les 60 s → keepalive ping 10 s côté app ;
+lien OK mais moteurs immobiles → `status` → `lockout=1` (charger la 2S).
+
+---
+
+## 9. Application PC (`app/`) — rover_app.py
+
+Lancer : `py app\rover_app.py` (Python 3.12, tkinter, thème sombre). Pages : **🎮 Conduite /
+⚙ Moteurs / 📡 Capteurs / 📷 Vidéo / ⌨ Console**.
+*(La page Carte, le scan ultrason, le détecteur de collision et la page Démos ont été supprimés
+lors du nettoyage — la carte sera recréée intégralement plus tard.)*
+
+- **Conduite** : clavier **ZQSD** (avant/arrière/latéral) + **Q/E** rotation, envoi `move` à 20 Hz
+  tant que touche enfoncée, `stop` au relâché ; STOP géant fixe + **ESPACE** ; slider vitesse 15–40 %.
+- **Correction de dérive** : `app/rover_calib.json` → `drift_dps=8.5` (avant : 20 cm à gauche
+  sur 60 cm, ≈18,4°), `drift_dps_back=-8.5` (arrière, signe inverse). Lu au démarrage
+  (rover_app.py L153/154), appliqué dans `send_move` (L1445) : `w += radians(DRIFT)/om*100`
+  en ligne droite. **Pour changer la correction : éditer `app/rover_calib.json` et relancer l'app.**
+- **Vidéo** : onglet 📷 — bouton « ▶ Start » = pull MJPEG, bouton « ⇪ Push (réception :9090) » =
+  mode push retenu (§12).
+- Reconnexion auto 1→5 s, ping keepalive 10 s, **aucune consigne rejouée après reconnexion**,
+  journal + historique de commandes.
+
+Client CLI : `app/client_pc.py` (`--host --token --cmd`, `--script`, `--plot`, `--csv`, `--tls`).
+
+---
+
+## 10. Webapp GitHub Pages
+
+Repo **public** `Hugo-Pineau/Astra-Rover` → https://hugo-pineau.github.io/Astra-Rover/ (HTTP 200).
+Un seul fichier `github/webapp/index.html`. Téléphone sur le même WiFi que le rover, IP + token
+en localStorage. Joystick → `/move` 20 Hz, STOP géant, slider vitesse, télémétrie `/status.json`
+2 Hz (batterie rouge < 6,4 V, RSSI, bandeau LOCKOUT + auto-stop).
+**Prérequis firmware ≥ 1415** (CORS `*` + `OPTIONS→204` + rssi/lockout dans `/status.json`) —
+sinon la page HTTPS bloque le contenu mixte cross-origin. La page servie par le rover lui-même
+(`http://10.194.178.52:8080/`) marche aussi sans CORS.
+⚠️ Le token transite en `?token=` dans l'URL : ne pas partager l'URL complète.
+
+---
+
+## 11. Application Android « tête du robot » (`android/`)
+
+Appli 100 % personnalisable : le téléphone affiche un **visage de robot animé** qui réagit à
+l'état du rover, fait télécommande (2 joysticks), et sert sa caméra.
+
+- **Onglet 1 — visage** (paysage) : `FaceView.kt`, yeux qui suivent le joystick, clignement,
+  bouches par état (happy/obstacle/lowbat/error/sleep…).
+- **Onglet 2 — contrôles** (portrait) : **joystick gauche = déplacement (vx, vy)**, **joystick
+  droit = pivot (w)**, STOP géant, slider vitesse 15–40 %, bouton CONNECTER (IP `10.194.178.52`
+  + token), bouton PUSH vidéo vers le PC.
+- Build : ouvrir `android/` dans Android Studio (SDK `C:\Users\hugop\AppData\Local\Android\Sdk`,
+  AGP 8.5.2, Kotlin 1.9.24, compileSdk 34) ou `android\build_apk.bat` (Gradle 9.6.0 caché +
+  JBR Android Studio, `gradle.properties` avec `android.useAndroidX=true`, `local.properties`
+  avec `sdk.dir=C:/Users/...` en slashes). APK : `android/app/build/outputs/apk/debug/app-debug.apk`,
+  installé via `adb install` (téléphone en USB debugging).
+- Fichiers : `MainActivity.kt` (2 onglets + boucle 20 Hz), `RoverLink.kt` (TCP 4242 auth+move),
+  `MjpegServer.kt` (caméra → MJPEG), `FaceView.kt` (visage), `res/layout/activity_main.xml`.
+
+---
+
+## 12. Vidéo téléphone → PC (intégrée)
+
+Problème : l'entrée PC→téléphone est **filtrée** (pare-feu Android / ACL Tailscale / isolement AP),
+donc le **pull** (`http://100.75.57.23:8081/video` depuis le PC) est bloqué. **Solution retenue :
+le PUSH** — le téléphone pousse son flux MJPEG vers le PC.
+
+- **Téléphone** : app AstraRover → bouton **PUSH** → `MjpegServer.startPush()` vers
+  `100.88.201.6:9090` (IP Tailscale du PC), ~15 fps, caméra arrière.
+- **PC** : app → onglet **📷 Vidéo** → « **⇪ Push (réception :9090)** » → `PushReader` (rover_app.py L377)
+  écoute :9090 et affiche le flux (Pillow requis, installé).
+- Fallback debug : `adb reverse tcp:9090 tcp:9090` + pull `http://127.0.0.1:8081/video`.
+- Le flux MJPEG pull reste dispo sur le téléphone : `http://<IP-tel>:8081/video` (même réseau direct).
+
+---
+
+## 13. Tests, revues et historique (résultats clés)
+
+- **Tests host C** (gcc mingw contre les vrais modules + flash 2 Mo simulée) : 18 suites,
+  **1 437 checks, 0 échec** (intégration2). **Simulateur Python** : 123 tests 0 échec
+  (54 in-process + 54 standalone 4 canaux + 8 client_pc + 7 TLS).
+- **Ancienne suite MicroPython** : 88/88 (massif 17 + sim 9 + connexion 51 + wifi 11) — bugs
+  corrigés : RST non détecté (client zombie bloquait le serveur), buffer RX non borné (OOM),
+  thread recv tué par paquet corrompu, WiFi sans timeout + fallback AP.
+- **Check massif firmware** (8 sessions IA) : 10 critiques C1–C10 identifiés (pinscan dans
+  callback lwIP, ota_rx_pump après abort, flash+binaire même paquet, i2csc non borné C8,
+  télémétrie vers client non auth C7, etc.) — **corrigés** dans les builds récents ; faux positifs
+  écartés documentés. 1 majeur restant connu (N1 : `cyw43_arch_poll()` sans garde `cyw43_up`,
+  3 sites — à corriger avant exposition publique).
+- **Revue UX** (5 sessions) : décisions retenues = GUI tkinter hybride, thème sombre
+  `#1E1E2E/#4ADE80/#F87171`, STOP géant + ESPACE, ZQSD+Q/E à 20 Hz, slider 15–40, vidéo MJPEG,
+  radar polar, dashboard télémétrie → implémenté dans `app/rover_app.py`.
+- **Dossier Bluetooth SPP** (5 sessions, **non appliqué**) : 4 bloqueurs identifiés (offset flash
+  BTstack = meta OTA 0x1FE000, hard_recover tue BT, `bootloader` joignable par BT, stop inconditionnel
+  à la perte TCP) — à corriger avant tout patch SPP. Le BLE NUS du firmware reste le canal BT actif.
+- Les rapports bruts (check-*, ux-*, bt-*, RAPPORT_*.md) ont été supprimés au nettoyage ;
+  ce §13 en est le résumé.
+
+---
+
+## 14. Repos GitHub & procédure de push
+
+| Repo | Visibilité | Contenu |
+|---|---|---|
+| `Hugo-Pineau/Astra-Rover` | **public** | webapp seule → GitHub Pages live |
+| `Hugo-Pineau/astra-rover-firmware` | **privé** | source firmware dépolluée (secrets `***REMOVED***`, `.pem`/`ota_dev_key.txt`/`.bak` exclus, `build*/` exclus via .gitignore) |
+
+**Avant tout push** : copier `GUIDE.md` dans `github/` (miroir de doc), vérifier qu'aucun
+secret n'est présent (`config.h` → `***REMOVED***`), ne jamais ajouter `reste/`, `*.uf2`,
+`*.pem`, `build*/`. Le connecteur GitHub de l'app ne peut PAS créer de repo (403) — création
+manuelle sur github.com, push via PAT ou `push_files` (upsert ; les suppressions distantes ne
+sont pas automatiques).
+
+---
+
+## 15. Checklist flash / rollback
+
+1. Charger la batterie 2S (≥ 6,4 V) si conduite prévue ; USB branché = carte alimentée (flash OK même batterie faible).
+2. `auth <token>` → `bootloader` (ou BOOTSEL physique + replug).
+3. `reste\outils\flash_watcher3.ps1 -uf2 reste\firmwares\rover_fw_BUILD1415.uf2` (surveille RPI-RP2).
+4. Rebrancher sans BOOTSEL → attendre WiFi → check read-only : `auth`, `ping`, `status` (ssid/ip/rssi/bat/lockout), `diag ota_code=0`.
+5. Rollback si besoin : `rover_fw_BUILD1397_rollback.uf2` (même procédure, BOOTSEL+USB).
+6. Jamais d'OTA WiFi sous 6,4 V ; OTA WiFi signée uniquement (`ota_flash.py --sign-key-file …`).
+
+---
+
+---
+
+## 16. Diagramme UML du rover (app + firmware)
+
+### 16.1 Architecture globale (déploiement + réseau)
+
+```mermaid
+flowchart LR
+    subgraph PC["PC victus-hugo (100.88.201.6 Tailscale / 192.168.1.69 WiFi)"]
+        APP["app/rover_app.py\ntkinter : App + Rover + Mapper\n+ PushReader :9090"]
+        WEB["Navigateur\nwebapp GitHub Pages"]
+        CLI["app/client_pc.py\nCLI --cmd/--tls"]
+    end
+    subgraph TS["Tailscale (WireGuard)"]
+        DERP["route 10.194.178.0/24\nannoncée par le PC"]
+    end
+    subgraph TEL["Téléphone Android a37-de-hugo (100.75.57.23)"]
+        AND["App AstraRover\nMainActivity / FaceView\nRoverLink / MjpegServer"]
+        HOT["Hotspot WiFi « RoverPC »\n10.194.178.0/24"]
+    end
+    subgraph ROVER["Rover — Pico W 10.194.178.52 (build 1415)"]
+        FW["firmware C\nTCP 4242 · HTTP 8080 · BLE NUS\nmDNS astra-rover.local"]
+        HW["Yahboom 0x26 (I2C0 GP4/5)\nMPU-6050 0x68 (I2C1 GP6/7)\nSRF05 GP16/17 + servo GP22"]
+    end
+    APP -->|TCP 4242 auth token| DERP
+    CLI -->|TCP 4242 / TLS 4243| DERP
+    WEB -->|HTTP 8080 ?token=| DERP
+    DERP -->|100.75.57.23| AND
+    AND -->|TCP 4242| HOT
+    HOT -->|10.194.178.52:4242| FW
+    FW --> HW
+    AND -->|PUSH MJPEG :9090| APP
+    FW -.->|mDNS| ROVER
+```
+
+### 16.2 Diagramme de classes — firmware C (`firmware_c/src/`, build 1415)
+
+```mermaid
+classDiagram
+    class main["main.c"] {
+        +main() : init + multicore_launch_core1 + boucle core0
+    }
+    class net["net.c — dispatch texte (core0)"] {
+        +serveur_tcp() port 4242
+        +cmd_handle_line(line, src) L486..L1041
+        +net_handle_line_remote(line, src)
+        +send_line(s) / send_line_all(tl)
+        +client_perdu() / client_oublie()
+        +console_usb_poll() +bootsel_poll() e-stop 2 s
+        +auth token + lockout 5x/60s + rate-limit 20/s
+    }
+    class motors["motors.c — boucle moteurs core1 100 Hz"] {
+        +move_set(vx,vy,w) L132
+        +moteurs_write(m[4]) clamp ±3600, I2C0 0x26 reg 0x07
+        +moteurs_stop()
+        +set_cons/get_cons (seqlock)
+        +core1_moteurs() +core1_spin() park RAM
+        +motors_deadman_check() 3 s
+        +lire_batterie_v() ADC
+    }
+    class sensors["sensors.c"] {
+        +lire_imu(v[7]) MPU-6050 0x68
+        +imu_bias_calibrate()
+        +lire_distance_cm() SRF05
+        +scan_step() servo GP22
+        +anti_collision_poll() +collision_gate_move()
+    }
+    class ota["ota.c — OTA slot B (fonctions en RAM)"] {
+        +ota_rx_begin(len) / ota_feed()
+        +ota_rx_begin_sig(len,sig) pass1 hash SHA-512
+        +ota_verify_sig() Ed25519 L260
+        +ota_abort() +ota_erasing_now()
+    }
+    class ed25519["ed25519.c"] { +sha512() +ed25519_verify() }
+    class wifi["wifi.c"] {
+        +wifi_init() cyw43 + PM off
+        +wifi_sta_try() scan+join
+        +wifi_ap_start() RoverAP fallback
+        +wifi_hard_recover()
+        +wifi_rssi_dbm()
+    }
+    class cfgstore["cfgstore.c — secteur 0x1F0000, CFG_VERSION=3"] {
+        +cfg_boot() +cfg_save()
+        +cfg : token, wifi[], seuils bat/tilt, powersave, ota_allow_unsigned
+    }
+    class alerts["alerts.c"] {
+        +alerts_poll() bat 5 s + tilt 200 ms
+        +alerts_lockout() +alerts_bat_v()
+    }
+    class odo["odo.c — encodeurs Yahboom reg 0x20+"] {
+        +odo_update() +odo_dist_m()
+        +odo_do_go(m) +odo_do_turn(deg)
+        +odo_stall_check()
+    }
+    class blackbox["blackbox.c — ring 0x1E0000"] { +bb_tick() +bb_start/stop +bb_dump_tick() }
+    class macro["macro.c — RAM 4x256 + flash 0x1EF000"] { +macro_rec_hook() +macro_play_tick() }
+    class power["power.c"] { +power_poll() +power_do_sleep(s) +power_vbus() }
+    class httpd["httpd_min.c — HTTP 8080 + CORS"] { +httpd_min_init() +httpd_min_pump() /status.json /move }
+    class tls["tls.c — TLS 4243 optionnel"] { +tls_srv_init() +tls_poll() }
+    class ble["ble.c — NUS AstraRover"] { +ble_init() +ble_poll() +ble_send_line() }
+    class mdns["mdns_svc.c"] { +mdns_svc_start() astra-rover.local }
+    class clock["clock.c — RTC + SNTP"] { +clock_poll() +clock_ts_ms() }
+    class led["led.c"] { +led_update() }
+    main --> net
+    main --> motors
+    main --> wifi
+    net --> motors : move/mot/stop L540/L570
+    net --> sensors : imu/dist/scan/bias/pinscan
+    net --> ota : flash/flashs L1024/L1041
+    net --> cfgstore : set/get/conf/settoken/wifi add
+    net --> odo : go/turn/odo/stall
+    net --> blackbox : log
+    net --> macro : rec/play
+    net --> power : powersave/sleep
+    net --> alerts : gate lockout sur move
+    net --> httpd : HTTP 8080
+    net --> tls : TLS 4243
+    net --> ble : BLE NUS
+    ota --> ed25519 : verify sig
+    alerts --> motors : stop si bat_crit/tilt
+    wifi --> cfgstore : table SSID
+    net --> mdns
+    net --> clock
+    net --> led
+```
+
+### 16.3 Diagramme de classes — application PC (`app/`, tkinter)
+
+```mermaid
+classDiagram
+    class App["rover_app.py — App (UI, boucle after())"] {
+        +send(c) L1138
+        +connect()/_connect_worker() L1166
+        +send_move(vx,vy,w) (dérive calib rover_calib.json)
+        +key_down/key_up (ZQSD+Q/E)
+        +full_stop() (STOP/ESPACE)
+        +video_push() (PushReader :9090)
+        +poll_status()
+    }
+    class Rover["rover_app.py — Rover (thread réseau)"] {
+        +_handshake() auth L111
+        +send(c) L249 (lock _send_lock)
+        +_reader() thread L170
+        +_pinger() keepalive 10 s L210
+        +_reconnect() auto 1..5 s L194
+        +line()/lines()
+    }
+    class Mapper["rover_app.py — Mapper (pose odométrie/gyro)"] {
+        +feed_line(tl) L503 +feed() L526
+        +pose_line() L640
+    }
+    class MjpegReader["rover_app.py — MjpegReader (pull MJPEG :8081)"] {
+        +run() +latest()
+    }
+    class PushReader["rover_app.py — PushReader (écoute :9090)"] {
+        +run() +latest()
+    }
+    class UI["rover_ui_theme/layout/widgets.py"] {
+        TopBar, Sidebar, Card, RoundButton, jauges bat/RSSI, ScanPlot supprimé
+    }
+    class Conn["rover_conn.py + rover_conn.json"] {
+        profils local/relais/tailnet persistés
+    }
+    App --> Rover : TCP 4242
+    App --> Mapper : flux tl 50 ms (pose HUD + pivot gyro)
+    App --> MjpegReader : vidéo pull
+    App --> PushReader : vidéo push
+    App --> UI
+    App --> Conn : profils
+```
+
+### 16.4 Diagramme de classes — application Android (`android/`, Kotlin)
+
+```mermaid
+classDiagram
+    class MainActivity["MainActivity.kt — 2 onglets"] {
+        +showFace() paysage
+        +showControls() portrait
+        +attachStick() joystick -> nx,ny [-100,100]
+        +boucle 20 Hz -> link.move(vx,vy,w)
+        stickL = vx,vy ; stickR = w (pivot)
+    }
+    class RoverLink["RoverLink.kt — TCP 4242"] {
+        +connect() : Socket + auth token 1re ligne
+        +move(vx,vy,w) L86 +stop() +speed()
+        +readLoop() : lignes warn
+    }
+    class MjpegServer["MjpegServer.kt — caméra"] {
+        +startPush(host,port) : PUSH vers PC:9090 ~15 fps L24
+        +start() : serveur pull MJPEG :8081 L77
+    }
+    class FaceView["FaceView.kt — visage animé"] {
+        +State : IDLE/HAPPY/MOVING/OBSTACLE/LOWBAT/ERROR
+        +lookX/lookY (regard) +blink
+        +onDraw() : yeux + bouche, boucle 16 ms
+    }
+    MainActivity --> RoverLink
+    MainActivity --> MjpegServer
+    MainActivity --> FaceView
+```
+
+### 16.5 Diagramme de séquence — « avancer » (ZQSD → moteurs)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as UI tkinter<br/>key_down L1466
+    participant A as App.send_move L1445
+    participant R as Rover.send L249<br/>TCP 4242
+    participant N as net.c<br/>cmd_handle_line L540
+    participant AL as alerts/sensors<br/>(lockout, obstacle)
+    participant M as motors.c<br/>move_set L132
+    participant D as Driver Yahboom<br/>I2C0 0x26 reg 0x07
+    UI->>A: touche Z enfoncée (vx=100)
+    A->>A: correction dérive (rover_calib.json drift_dps)
+    A->>R: send("move 100 0 <w>")
+    R->>N: (1re ligne: "auth <token>" -> ok auth)
+    R->>N: "move 100 0 <w>"
+    N->>AL: lockout=1 ? obstacle < 25 cm ?
+    alt garde OK
+        N->>M: move_set(100, 0, w)
+        M->>M: c = s·M·[vx,vy,w] ; clamp ±3600
+        M->>D: trame 8 octets int16 big-endian
+        D-->>M: ACK + encodeurs (reg 0x20+)
+        N-->>R: flux "tl ..." 50 ms (télémétrie)
+        R-->>A: parse tl -> Mapper.feed -> carte
+    else garde KO
+        N-->>R: "err lockout" / "err obstacle"
+        R-->>UI: stop auto
+    end
+    UI->>A: touche relâchée -> full_stop -> "stop"
+```
+
+### 16.6 Diagramme de séquence — OTA signée (`flashs`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant PC as ota_flash.py --sign-key-file
+    participant N as net.c L1041 "flashs"
+    participant O as ota.c
+    participant E as ed25519.c
+    participant F as flash slot B 0x100000
+    PC->>N: "auth <token>" puis "flashs <len> <sig_hex 128>"
+    N->>O: ota_rx_begin_sig(len, sig)
+    PC->>N: <len> octets binaires (pass 1)
+    N->>O: ota_feed_hash() -> SHA-512 uniquement, 0 écriture
+    O->>E: ota_verify_sig() (boucle principale, jamais en callback)
+    alt signature OK
+        E-->>O: 1
+        O-->>N: "ok_sig" -> park core1 en RAM (core1_spin)
+        N-->>PC: "ready" (pass 2)
+        PC->>N: <len> octets renvoyés
+        N->>O: ota_feed() -> erase secteur par secteur + program
+        O->>F: écriture slot B + meta 0x1FF000 (crc)
+        O-->>N: "ok <crc>"
+        PC->>N: "reboot" -> applique au boot (ota_boot_check)
+    else signature KO
+        E-->>O: 0
+        O-->>PC: "ko badsig" (aucune écriture, slot B intact)
+    end
+```
+
+## 17. Nettoyage Phase 1 (2026-12-07 16:34)
+
+Objectif : ne garder dans `Astra-Rover/` que ce qui sert la **Phase 1** de `ROADMAP.md`
+(fondations & fiabilité : connexion fiable, sécurité token/batterie, bug N1).
+
+- **Backup complète avant toute action** : `C:\ALL\Cours\AERO 2\Rover\Documents Mistral\Astra-Rover_backup_phase1_20261207_1634\`
+  (robocopy /E, exclusions : `__pycache__`, `build*`, `.gradle`, `*.pyc` ; **186 fichiers source = 186 fichiers backup**, `reste/` inclus, `cp/` est un dossier frère hors `Astra-Rover/` donc inchangé).
+- **Déplacés vers `Astra-Rover/_hors_phase1/`** (rien n'a été supprimé) :
+  - `_hors_phase1/android/` (app Android « tête de robot » — Phase 2, objectif #8)
+  - `_hors_phase1/github/webapp/` (GitHub Pages — Phase 2, tâche 2.3)
+  - `_hors_phase1/infra/frp/` (relais VPS plan B — Phase 1 utilise Tailscale)
+- **Conservés dans `Astra-Rover/`** : `GUIDE.md`, `ROADMAP.md`, `app/` (rover_app.py + UI + client_pc.py + rover_conn.py + json — vidéo `MjpegReader`/`PushReader` gardée car dans l'app de base), `github/firmware_c/` (cœur firmware C), `github/tools/`, `github/client_pc.py`, `github/client_ble.py`, `github/ota_flash.py`, `infra/tailscale/`, `infra/pc/`, `reste/` (secrets, intact), `_hors_phase1/`.
+- **Vérifications** : `py_compile` OK sur `app/rover_app.py`, `app/client_pc.py`, `app/rover_conn.py`.
+  Build C du firmware (copie temporaire de `github/firmware_c`, toolchain `C:\tools` + `C:\pico-sdk`) : **OK** — 284/284, `text 493600 data 0 bss 138404`, `rover_fw.uf2` 1929 blocs VALIDE.
+- **Restaurer** : copier le contenu de la backup (ou de `_hors_phase1/`) back à sa place d'origine, ex. :
+  `Copy-Item '…\Astra-Rover_backup_phase1_20261207_1634\*' '…\Astra-Rover\' -Recurse -Force`
+  ou pour un seul dossier : `Move-Item '…\Astra-Rover\_hors_phase1\android' '…\Astra-Rover\android'`
+
+---
+
+*Fin du guide. Toute la doc du projet est dans ce fichier — les anciens README/rapports ont été supprimés.*

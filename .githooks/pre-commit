@@ -1,0 +1,11 @@
+#!/bin/sh
+# Astra-Rover : bloque tout commit contenant des marqueurs de conflit de merge.
+# (evite de re-pousser des <<<<<<< / ======= / >>>>>>> sur main)
+bad=$(git diff --cached --name-only -z | xargs -0 grep -l -E '^(<{7}|={7}$|>{7})' 2>/dev/null)
+if [ -n "$bad" ]; then
+  echo "ERREUR: marqueurs de conflit de merge detectes dans :" >&2
+  echo "$bad" >&2
+  echo "Resolvez le merge (choisissez un cote, supprimez les marqueurs), puis recommencez." >&2
+  exit 1
+fi
+exit 0

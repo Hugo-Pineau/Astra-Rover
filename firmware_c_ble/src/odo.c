@@ -1,4 +1,4 @@
-// odo.c â€” odometrie par encodeurs + deplacements en boucle fermee + stall.
+// odo.c — odometrie par encodeurs + deplacements en boucle fermee + stall.
 //
 // Encodeurs : driver Yahboom @0x26 (I2C0 GP4/GP5), registres 0x20+i (i=0..3),
 // 4 octets int32 big-endian par roue, lus via motors_i2c_read(0x26, 0x20+i, b, 4).

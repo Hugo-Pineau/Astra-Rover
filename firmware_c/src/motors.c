@@ -1,4 +1,4 @@
-// motors.c â€” driver moteurs Yahboom 4CH (STM32 @ 0x26 sur I2C0 GP4/GP5, 100 kHz).
+// motors.c — driver moteurs Yahboom 4CH (STM32 @ 0x26 sur I2C0 GP4/GP5, 100 kHz).
 // Reference : exemples officiels Yahboom (moteurs.py, test_moteur.py, test_batterie.py).
 //
 // Securite :
@@ -15,7 +15,7 @@
 #include "config.h"
 #include "motors.h"
 #include "odo.h"
-#include "cfgstore.h"   // cfg.anti_patinage (p-conf : seuil effectif persistÃ©)
+#include "cfgstore.h"   // cfg.anti_patinage (p-conf : seuil effectif persisté)
 #include "pico/multicore.h"
 #include "pico/mutex.h"
 
@@ -46,7 +46,7 @@
 // Dans la boucle core1 (100 Hz) : lire les 4 encodeurs, calculer la vitesse de
 // chaque roue ; si une roue depasse la mediane de +SEUIL_PATINAGE % dans le meme
 // sens, sa consigne est reduite a FACTEUR_CORRECTION %.
-// L'actif/inactif est cfg.anti_patinage (0/1, persistÃ© en flash, commande "set anti_patinage").
+// L'actif/inactif est cfg.anti_patinage (0/1, persisté en flash, commande "set anti_patinage").
 #define SEUIL_PATINAGE      35      // % au-dessus de la mediane (meme sens)
 #define FACTEUR_CORRECTION  60      // consigne de la roue qui patine reduite a 60 %
 #define PATINAGE_PERIODE_US 100000u // lecture encodeurs toutes les 100 ms
@@ -156,7 +156,7 @@ void move_set(int vx, int vy, int w) {
     if (vx > 100) vx = 100; if (vx < -100) vx = -100;
     if (vy > 100) vy = 100; if (vy < -100) vy = -100;
     if (w > 100) w = 100;   if (w < -100) w = -100;
-    vy = -vy;   // INVERSION constatÃ©e sur le rover reel : le pattern Yahboom
+    vy = -vy;   // INVERSION constatée sur le rover reel : le pattern Yahboom
                 // "droite" (-v,+v,+v,-v) partait a GAUCHE -> on inverse vy pour que
                 // vy > 0 = translation droite physique.
     int sp = speed_pct; if (sp < 0) sp = 0; if (sp > 100) sp = 100;

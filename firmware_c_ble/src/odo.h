@@ -1,4 +1,4 @@
-// odo.h â€” odometrie par encodeurs (driver Yahboom @0x26, I2C0 GP4/GP5) +
+// odo.h — odometrie par encodeurs (driver Yahboom @0x26, I2C0 GP4/GP5) +
 // deplacements en boucle fermee (go/turn) + detection de blocage (stall).
 //
 // Encodeurs : registres 0x20+i (i=0..3), 4 octets int32 big-endian par roue

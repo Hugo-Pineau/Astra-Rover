@@ -1,4 +1,4 @@
-// lwipopts.h â€” requis par le pico-sdk 2.x (l'app fournit ses options lwIP).
+// lwipopts.h — requis par le pico-sdk 2.x (l'app fournit ses options lwIP).
 // FUSION _work/integration : options de p-netplus (mDNS) + p-logbox (SNTP),
 // en gardant les max (MEMP_NUM_SYS_TIMEOUT=16, MEM_SIZE=6000).
 // Mode pico_cyw43_arch_lwip_poll : NO_SYS=1, pas d'API socket BSD (lwIP 2.2),

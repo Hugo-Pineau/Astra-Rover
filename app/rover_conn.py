@@ -2,13 +2,16 @@
 # -*- coding: utf-8 -*-
 """rover_conn.py — profils de connexion du rover, persistés à côté de l'app.
 
-Trois profils, même port 4242 dans tous les cas (le firmware n'écoute que là) :
+Quatre profils (4242 partout, sauf 'ble') :
 
   local    IP du rover sur le WiFi local          ex. 192.168.43.2  (hotspot du téléphone)
   relais   IP publique du VPS qui fait tourner    ex. 51.83.x.x     (frps, voir infra/frp/)
            frps (tunnel PC -> Internet -> tél -> rover)
   tailnet  IP Tailscale du téléphone (100.x.y.z)  ex. 100.101.102.103
            (voir infra/tailscale/ : passerelle Termux vers le rover)
+  ble      relais BLE du PC : rover_ble_relay.py  127.0.0.1:14243
+           (chaîne 100% BLE : PC -> relais -> Tailscale -> tél -> GATT -> rover,
+           voir CONNEXION_BLE.md)
 
 Le fichier `rover_conn.json` est créé au premier enregistrement ; il ne contient
 aucun secret (le token reste dans la variable d'environnement ROVER_TOKEN).
@@ -28,12 +31,13 @@ FICHIER = os.path.join(ICI, 'rover_conn.json')
 
 PORT_DEFAUT = 4242
 
-PROFILS = ('local', 'relais', 'tailnet')
+PROFILS = ('local', 'relais', 'tailnet', 'ble')
 
 NOTES = {
     'local':   'IP du rover sur le WiFi local (hotspot du téléphone)',
     'relais':  'IP publique du VPS frps (tunnel Internet)',
     'tailnet': 'IP Tailscale du téléphone (100.x.y.z)',
+    'ble':     'relais BLE local : rover_ble_relay.py sur 127.0.0.1:14243 (chaîne 100% BLE)',
 }
 
 DEFAUT = {
@@ -42,6 +46,7 @@ DEFAUT = {
         'local':   {'host': '', 'port': PORT_DEFAUT},
         'relais':  {'host': '', 'port': PORT_DEFAUT},
         'tailnet': {'host': '', 'port': PORT_DEFAUT},
+        'ble':     {'host': '127.0.0.1', 'port': 14243},
     },
 }
 
@@ -68,7 +73,7 @@ def charger(chemin=None):
     except (OSError, ValueError):
         pass
     p = cfg.get('profils') or {}
-    for nom in PROFILS:                     # garantit les 3 profils
+    for nom in PROFILS:                     # garantit tous les profils
         p.setdefault(nom, dict(DEFAUT['profils'][nom]))
         p[nom].setdefault('host', '')
         p[nom].setdefault('port', PORT_DEFAUT)

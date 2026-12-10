@@ -1,4 +1,4 @@
-// clock.h â€” horloge : RTC RP2040 (hardware/rtc) synchronise par SNTP (lwIP),
+// clock.h — horloge : RTC RP2040 (hardware/rtc) synchronise par SNTP (lwIP),
 // avec fallback uptime si pas de WiFi / pas de synchro.
 //
 // Sans WiFi le RTC tourne quand meme (drift ~ppm de clk_rtc, acceptable) ;

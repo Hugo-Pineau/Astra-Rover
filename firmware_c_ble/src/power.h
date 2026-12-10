@@ -1,4 +1,4 @@
-// power.h â€” basse consommation / power-save CYW43 / sleep (chantier q-lowpower).
+// power.h — basse consommation / power-save CYW43 / sleep (chantier q-lowpower).
 //
 //  - Detection alimentation : VBUS present (USB) vs batterie. Sur Pico W, GP24 est
 //    pris par le CYW43 (WL_DATA_OUT) : le pad VBUS se lit sur une GPIO DU CYW43,
@@ -19,10 +19,10 @@
 //    ET consignes moteurs nulles ET pas de go/turn/OTA en cours -> PM PERFORMANCE ;
 //    des qu'une commande arrive ou qu'un client se connecte -> retour au mode cfg.
 //    Logique dans power_poll(), appelee toutes les 1 s depuis la boucle principale
-//    (serveur_tcp) â€” JAMAIS dans un callback lwIP.
+//    (serveur_tcp) — JAMAIS dans un callback lwIP.
 //
 //  - "sleep <s>" (1..3600, opt-in, desactive par defaut) : SLEEP LOGICIEL (pas de dormant
-//    XOSC) â€” voir power.c pour le pourquoi (SDK 2.1.1 n'a plus sleep_goto_dormant_until_* ;
+//    XOSC) — voir power.c pour le pourquoi (SDK 2.1.1 n'a plus sleep_goto_dormant_until_* ;
 //    le dormant reel exige un power-cycle du CYW43, source de freezes connus 5c, et un
 //    desarmement du watchdog). Ici : moteurs stop + core1 parque EN RAM, PM max,
 //    CPU ralenti a POWER_SLEEP_CPU_KHZ, LED off ; la boucle continue de pomper
@@ -32,7 +32,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// modes power-save (persistÃ©s dans cfg.powersave)
+// modes power-save (persistés dans cfg.powersave)
 enum { PS_OFF = 0, PS_MIN = 1, PS_PERF = 2 };   // off=NONE_PM, min=AGGRESSIVE_PM, perf=PERFORMANCE_PM
 
 // raisons de reveil de "sleep <s>"
@@ -58,7 +58,7 @@ uint32_t power_last_activity(void);
 // poll 1 Hz depuis la boucle principale : vbus + machine a etats auto
 void power_poll(void);
 
-// sleep logiciel s secondes (1..3600) â€” BLOQUANT, appele UNIQUEMENT depuis la boucle
+// sleep logiciel s secondes (1..3600) — BLOQUANT, appele UNIQUEMENT depuis la boucle
 // principale (jamais un callback lwIP) ; watchdog + cyw43_arch_poll nourris pendant.
 // Retourne la raison du reveil (WAKE_*).
 int  power_do_sleep(uint32_t s);

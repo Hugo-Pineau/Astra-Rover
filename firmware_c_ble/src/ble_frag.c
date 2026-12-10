@@ -1,4 +1,4 @@
-// ble_frag.c â€” fragmentation des notifications BLE (logique pure, testable en host).
+// ble_frag.c — fragmentation des notifications BLE (logique pure, testable en host).
 //
 // Voir ble_frag.h. Utilise par ble.c (ble_tx_pump) et par tests/test_ble_frag.c.
 // Aucun appel btstack ici : on ne fait que calculer des bornes.

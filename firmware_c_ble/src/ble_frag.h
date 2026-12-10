@@ -1,4 +1,4 @@
-// ble_frag.h â€” decoupage d'une ligne en notifications BLE selon le MTU negocie.
+// ble_frag.h — decoupage d'une ligne en notifications BLE selon le MTU negocie.
 //
 // Pourquoi un fichier a part : c'est la SEULE logique critique du debit BLE
 // (244 octets utiles par notification a MTU 247, 20 a MTU 23). Elle n'a AUCUNE

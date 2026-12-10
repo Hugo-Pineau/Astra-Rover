@@ -1,4 +1,4 @@
-// tests/mock/hardware/i2c.h â€” mock host : i2c0/i2c1 simules (voir mock_hw.c).
+// tests/mock/hardware/i2c.h — mock host : i2c0/i2c1 simules (voir mock_hw.c).
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>

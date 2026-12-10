@@ -1,11 +1,11 @@
-// mdns_svc.c â€” responder mDNS (lwIP 2.2 : API mdns_resp_*, l'ancien mdns_init()
+// mdns_svc.c — responder mDNS (lwIP 2.2 : API mdns_resp_*, l'ancien mdns_init()
 // n'existe plus dans cette version de lwIP).
 //
 // Annonce :
 //   hostname  : astra-rover  -> astra-rover.local
 //   service   : "Astra Rover"._rover._tcp.local port 4242
 //
-// Contraintes NO_SYS=1 respectÃ©es : mdns_resp_init() ne fait que udp_new/bind/recv
+// Contraintes NO_SYS=1 respectées : mdns_resp_init() ne fait que udp_new/bind/recv
 // (pas d'envoi bloquant) ; les probes/annonces passent par sys_timeout, executes
 // par sys_check_timeouts() appele depuis cyw43_arch_poll() (lwip_nosys.c).
 #include "config.h"

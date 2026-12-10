@@ -1,6 +1,6 @@
-// net.h â€” serveur TCP raw lwIP (port 4242) + protocole texte '\n' + canal BLE (ble.c)
+// net.h — serveur TCP raw lwIP (port 4242) + protocole texte '\n' + canal BLE (ble.c)
 //          + console locale USB CDC + canal TLS 4243 optionnel (tls.c, ROVER_TLS=ON)
-//          + securite d'acces (lockout, rate-limit partagÃ©s sur tous les canaux distants).
+//          + securite d'acces (lockout, rate-limit partagés sur tous les canaux distants).
 // Toutes les callbacks lwIP tournent sur core0 via cyw43_arch_poll() (mode poll).
 // FUSION _work/integration2 : le parser de commandes est source-agnostique :
 // cmd_handle_line(line, src) avec 4 sources (TCP / BLE / USB console / TLS).
@@ -9,7 +9,7 @@
 #include "lwip/tcp.h"
 
 // sources de lignes de commandes (TCP 4242 / BLE NUS / console USB CDC locale /
-// TCP chiffrÃ© TLS 4243 si ROVER_TLS=ON)
+// TCP chiffré TLS 4243 si ROVER_TLS=ON)
 enum { SRC_TCP = 0, SRC_BLE = 1, SRC_USB = 2, SRC_TLS = 3, NB_SRC = 4 };
 
 extern struct tcp_pcb *srv_pcb;    // listen pcb
@@ -30,7 +30,7 @@ void cmd_handle_line(char *line, int src);
 // (rejeu de macro) : boucle principale UNIQUEMENT, jamais un callback lwIP.
 void net_exec_line(char *line);
 
-// 1 si au moins un canal distant est connecte (TCP ou BLE ou TLS) â€” pour odo go/turn.
+// 1 si au moins un canal distant est connecte (TCP ou BLE ou TLS) — pour odo go/turn.
 int net_any_client(void);
 
 // q-lowpower : 1 si un go/turn/OTA est en cours ou en attente (machine a etats power-save).

@@ -1,4 +1,4 @@
-// led.c â€” clignotements de la LED WL_GPIO_LED (ne JAMAIS appeler depuis un callback lwIP
+// led.c — clignotements de la LED WL_GPIO_LED (ne JAMAIS appeler depuis un callback lwIP
 // ni depuis un autre core : cyw43_arch_gpio_put prend un lock du contexte async).
 #include "config.h"
 #include "led.h"

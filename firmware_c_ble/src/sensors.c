@@ -1,4 +1,4 @@
-// sensors.c â€” IMU MPU-6050 (I2C1 @0x68), ultrason SRF05 (GP16/GP17), servo SG90 (GP22).
+// sensors.c — IMU MPU-6050 (I2C1 @0x68), ultrason SRF05 (GP16/GP17), servo SG90 (GP22).
 #include "config.h"
 #include "sensors.h"
 #include "net.h"       // send_line (reponses du scan)
@@ -95,7 +95,7 @@ float imu_temp_c(int16_t traw) { return traw / 340.0f + 36.53f; }
 
 // Lecture corrigee du biais gyro (utilisee par la telemetrie "tl").
 // Les axes ACCEL (0,1,2) restent BRUTS : az = ~4096 LSB (1 g) au repos, la gravite
-// n'est PAS un biais â€” le PC (CollisionDetector, detection |â€–aâ€–~g|) en a besoin.
+// n'est PAS un biais — le PC (CollisionDetector, detection |‖a‖~g|) en a besoin.
 int lire_imu_corrige(int16_t v[7]) {
     if (lire_imu(v) != 0) return -1;
     for (int i = 4; i < 7; i++) v[i] -= imu_bias[i];   // gx gy gz (v[3]=temp et accel 0..2 restent bruts)

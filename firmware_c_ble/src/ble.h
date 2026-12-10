@@ -1,4 +1,4 @@
-// ble.h â€” canal BLE principal (Nordic UART Service) sur le CYW43, via pico_btstack.
+// ble.h — canal BLE principal (Nordic UART Service) sur le CYW43, via pico_btstack.
 //
 // VARIANTE firmware_c_ble : le lien nominal passe par le BLE
 //   PC -> Tailscale -> telephone (relais) -> BLE -> rover

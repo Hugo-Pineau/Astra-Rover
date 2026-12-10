@@ -1,4 +1,4 @@
-// bootsel.h â€” lecture du bouton BOOTSEL de la Pico W (RP2040).
+// bootsel.h — lecture du bouton BOOTSEL de la Pico W (RP2040).
 //
 // Le bouton BOOTSEL est cable sur la pad QSPI_SS (CS de la flash) : on ne peut
 // PAS utiliser gpio_get() dessus (ce n'est pas un GPIO SIO). L'etat du pad se

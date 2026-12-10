@@ -1,4 +1,4 @@
-// tests/mock/pico/mutex.h â€” mock host : mutex "no-op" (mono-thread dans les tests).
+// tests/mock/pico/mutex.h — mock host : mutex "no-op" (mono-thread dans les tests).
 #pragma once
 #include <stdbool.h>
 

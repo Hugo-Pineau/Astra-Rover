@@ -1,4 +1,4 @@
-// tests/mock/pico/bootrom.h â€” mock host (tests gcc mingw uniquement).
+// tests/mock/pico/bootrom.h — mock host (tests gcc mingw uniquement).
 #pragma once
 #include <stdint.h>
 

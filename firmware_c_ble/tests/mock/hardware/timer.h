@@ -1,4 +1,4 @@
-// tests/mock/hardware/timer.h â€” mock host (rien n'est utilise par les tests).
+// tests/mock/hardware/timer.h — mock host (rien n'est utilise par les tests).
 #pragma once
 #include <stdint.h>
 

@@ -1,4 +1,4 @@
-// ble.c â€” canal BLE principal du rover : Nordic UART Service (NUS) sur le CYW43.
+// ble.c — canal BLE principal du rover : Nordic UART Service (NUS) sur le CYW43.
 //
 // VARIANTE firmware_c_ble (lien PC -> Tailscale -> telephone -> BLE -> rover) :
 // ce fichier differe de firmware_c/src/ble.c par 5 points, tous orientes debit :

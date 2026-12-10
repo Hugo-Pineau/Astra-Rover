@@ -1,4 +1,4 @@
-// wifi.h â€” WiFi CYW43 : STA (scan + join BSSID, WPA2 mixed, PM off), fallback AP,
+// wifi.h — WiFi CYW43 : STA (scan + join BSSID, WPA2 mixed, PM off), fallback AP,
 // keepalive, hard reset du chip (WL_REG_ON) sans reboot du RP2040.
 // FUSION : table SSID persistante (p-conf), ssid/ip courants (p-alertes),
 // AP force BOOTSEL (p-secu), reset mDNS/HTTP dans hard recover (p-netplus).
@@ -18,9 +18,9 @@ int  wifi_sta_try(void);          // une tentative STA (scan + join BSSID) ; 0/1
 void wifi_ap_start(void);         // mode AP RoverAP (avec poll pompe borne)
 void wifi_print_ip(void);
 
-// SSID courant (STA : dernier SSID joint ; AP : AP_SSID) â€” pour la commande "status" / status.json
+// SSID courant (STA : dernier SSID joint ; AP : AP_SSID) — pour la commande "status" / status.json
 const char *wifi_ssid_courant(void);
-// Adresse IPv4 courante en texte ("0.0.0.0" si netif absente) â€” pour "status" / status.json
+// Adresse IPv4 courante en texte ("0.0.0.0" si netif absente) — pour "status" / status.json
 void wifi_ip_str(char *buf, size_t n);
 
 // ---- table des SSIDs persistante (cfgstore, p-conf) ----

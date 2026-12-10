@@ -1,4 +1,4 @@
-// led.h â€” LED de statut de la Pico W (pilotee via le CYW43, core0 uniquement)
+// led.h — LED de statut de la Pico W (pilotee via le CYW43, core0 uniquement)
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>

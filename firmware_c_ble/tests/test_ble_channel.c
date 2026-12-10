@@ -1,4 +1,4 @@
-// tests/test_ble_channel.c â€” tests HOST (gcc mingw) du canal BLE de la variante
+// tests/test_ble_channel.c — tests HOST (gcc mingw) du canal BLE de la variante
 // firmware_c_ble : rate-limit identique a TCP, telemetrie 10 Hz sur BLE (20 Hz
 // conserve sur TCP), auth toujours obligatoire, OTA refusee par BLE.
 //
@@ -7,8 +7,8 @@
 //       tests/mock_stubs.c tests/test_ble_channel.c src/net.c src/motors.c
 //       -o test_ble_channel
 //
-// On appelle net_handle_line_remote() â€” la VRAIE porte d'entree TCP/TLS/BLE â€” et
-// net_tl_tick() â€” la VRAIE passe de telemetrie de la boucle principale. Le central
+// On appelle net_handle_line_remote() — la VRAIE porte d'entree TCP/TLS/BLE — et
+// net_tl_tick() — la VRAIE passe de telemetrie de la boucle principale. Le central
 // BLE et la characteristic TX sont simules par tests/mock_stubs.c (mock_ble_*).
 #include <stdio.h>
 #include <string.h>

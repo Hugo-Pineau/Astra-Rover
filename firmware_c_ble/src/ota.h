@@ -1,4 +1,4 @@
-// ota.h â€” OTA par WiFi (slot B + meta) et application au boot (slot A/BK).
+// ota.h — OTA par WiFi (slot B + meta) et application au boot (slot A/BK).
 // Toute la sequence flash s'execute en RAM (__no_inline_not_in_flash_func) :
 // on ne retourne JAMAIS en flash apres avoir efface le slot A.
 #pragma once
@@ -28,9 +28,9 @@ extern volatile int ota_mode;   // 1 = le flux TCP entrant est binaire (image OT
 // Ligne "diag ..." (watchdog cause, ota_code scratch[1], meta OTA courante)
 void ota_diag_line(char *buf, size_t n);
 
-// ---- OTA signÃ©e Ed25519 (chantier q-otasign) ----
+// ---- OTA signée Ed25519 (chantier q-otasign) ----
 // "flashs <len> <sig_hex>" : pass 1 = l'image recue est SEULEMENT hashee
-// (SHA-512, ota_hash_mode) â€” AUCUNE erase/ecriture flash tant que la signature
+// (SHA-512, ota_hash_mode) — AUCUNE erase/ecriture flash tant que la signature
 // n'est pas verifiee. A la fin de la pass 1, ota_hash_done=1 : la boucle
 // principale appelle ota_verify_sig() ; si OK -> le flow OTA normal reprend
 // (ota_rx_begin/erase slot B/"ready"/pass 2) ; si KO -> "ko badsig", slot B

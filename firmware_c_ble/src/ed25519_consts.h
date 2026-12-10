@@ -1,4 +1,4 @@
-// ed25519_consts.h â€” GENERE par tools/gen_consts.py (python 3.12 stdlib) â€” ne pas editer a la main.
+// ed25519_consts.h — GENERE par tools/gen_consts.py (python 3.12 stdlib) — ne pas editer a la main.
 // SHA-512 : IV = frac(sqrt(primi)) * 2^64, K = frac(cbrt(primi)) * 2^64 (80 premiers).
 // Ed25519 : d = -121665/121666 mod p, L = ordre, sqrtm1 = 2^((p-1)/4), By = 4/5 (LE).
 #pragma once

@@ -1,4 +1,4 @@
-// blackbox.c â€” black box flash (ring 0x1E0000..0x1EEFFF, secteur macros 0x1EF000).
+// blackbox.c — black box flash (ring 0x1E0000..0x1EEFFF, secteur macros 0x1EF000).
 //
 // SECURITE FLASH (meme pattern que ota.c) :
 //  - toute erase/program est faite depuis la boucle principale (bb_tick / req_*

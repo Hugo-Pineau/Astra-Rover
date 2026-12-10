@@ -1,4 +1,4 @@
-// ed25519.c â€” Ed25519 (RFC 8032) verify-only + SHA-512, C11 pur, standalone
+// ed25519.c — Ed25519 (RFC 8032) verify-only + SHA-512, C11 pur, standalone
 // (aucune dependance pico/lwIP : compilable directement en test host).
 //
 // Choix d'implementation : champ GF(p) en "gros entiers" 8 limbs de 32 bits
@@ -316,7 +316,7 @@ static void ge_tobytes(uint8_t s[32], const ge *p) {
     s[31] |= (uint8_t)((xb[0] & 1) << 7);
 }
 
-// multiplication scalaire (double-and-add MSB first) â€” verify only, aucun secret cote device
+// multiplication scalaire (double-and-add MSB first) — verify only, aucun secret cote device
 static void ge_scalarmult(ge *out, const ge *p, const uint8_t scalar[32]) {
     ge r;
     ge_identity(&r);

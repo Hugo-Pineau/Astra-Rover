@@ -1,4 +1,4 @@
-// tests/mock/hardware/sync.h â€” mock host : barrieres neutres.
+// tests/mock/hardware/sync.h — mock host : barrieres neutres.
 #pragma once
 #include <stdint.h>
 

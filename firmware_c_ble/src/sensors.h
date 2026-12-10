@@ -1,4 +1,4 @@
-// sensors.h â€” capteurs et balayage : IMU MPU-6050 (I2C1), ultrason SRF05, servo SG90.
+// sensors.h — capteurs et balayage : IMU MPU-6050 (I2C1), ultrason SRF05, servo SG90.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
@@ -32,6 +32,6 @@ void sensors_pinscan(void);
 // ---- anti-collision ----
 void  anti_collision_poll(void);     // mesure ultrason (servo 90) toutes les AC_POLL_MS, hors scan
 void  anti_collision_set_cm(float d);// pour tests (mock/sim)
-float obstacle_cm(void);             // derniere distance mesurÃ©e ; -1 si aucune/echo KO
+float obstacle_cm(void);             // derniere distance mesurée ; -1 si aucune/echo KO
 // filtre une commande move : met a l'echelle (ralentissement) ou bloque (retourne 0 = bloque)
 int   collision_gate_move(int *vx, int *vy, int *w);

@@ -1,9 +1,9 @@
-// alerts.c â€” alertes & surveillance du rover :
+// alerts.c — alertes & surveillance du rover :
 //
 //   1. Batterie (lire_batterie_v(), reg 0x08 du driver Yahboom 0x26, I2C0) :
 //        v < cfg.bat_warn_v  -> "warn bat_low <V>" + LED clignotement LENT
 //        v < cfg.bat_crit_v  -> "warn bat_crit <V>" + moteurs_stop() + lockout
-//      (seuils effectifs persistÃ©s en flash, p-conf ; dÃ©fauts = CFG_BAT_*_DEF de config.h)
+//      (seuils effectifs persistés en flash, p-conf ; défauts = CFG_BAT_*_DEF de config.h)
 //                                   + LED clignotement RAPIDE (seuil critique,
 //                                     CALIBRAGE.md 5 : en dessous le buck HW-316E
 //                                     ne sort plus 5 V -> materiel muet)
@@ -34,7 +34,7 @@
 #include "net.h"       // send_line
 #include "wifi.h"      // wifi_mode_sta, wifi_ssid_courant, wifi_ip_str
 #include "ota.h"       // ota_mode, ota_erasing_now, ota_diag_line
-#include "cfgstore.h"  // cfg.bat_warn_v / cfg.bat_crit_v / cfg.tilt_threshold_g (seuils effectifs persistÃ©s, p-conf)
+#include "cfgstore.h"  // cfg.bat_warn_v / cfg.bat_crit_v / cfg.tilt_threshold_g (seuils effectifs persistés, p-conf)
 #include "power.h"     // q-lowpower : vbus= et pm= dans la ligne status
 
 volatile int req_status = 0;
@@ -73,7 +73,7 @@ static void poll_imu(uint32_t now) {
     temp_cache = imu_temp_c(v[3]);
     // AFS_SEL=2 (+-8 g) -> 4096 LSB/g. Au repos az ~ 4096 (gravite sur Z),
     // on surveille ax/ay : |ax| ou |ay| > seuil g = inclinaison (~30 deg a 0,5 g).
-    // Seuil EFFECTIF = cfg.tilt_threshold_g (persistÃ©, commande "set tilt_threshold_g").
+    // Seuil EFFECTIF = cfg.tilt_threshold_g (persisté, commande "set tilt_threshold_g").
     int tilt_lsb = (int)(cfg.tilt_threshold_g * IMU_LSB_PER_G);
     int ax = v[0] < 0 ? -v[0] : v[0];
     int ay = v[1] < 0 ? -v[1] : v[1];

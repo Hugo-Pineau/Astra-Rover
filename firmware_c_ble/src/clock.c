@@ -1,4 +1,4 @@
-// clock.c â€” RTC RP2040 + SNTP (lwIP poll) + fallback uptime.
+// clock.c — RTC RP2040 + SNTP (lwIP poll) + fallback uptime.
 //
 // REGLES :
 //  - le callback SNTP (clock_sntp_cb, via SNTP_SET_SYSTEM_TIME_US dans lwipopts.h)

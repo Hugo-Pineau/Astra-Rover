@@ -1,4 +1,4 @@
-// blackbox.h â€” black box en flash : ring buffer dans 0x1E0000..0x1EFFFF (64 Ko).
+// blackbox.h — black box en flash : ring buffer dans 0x1E0000..0x1EFFFF (64 Ko).
 //
 // Layout (ne touche PAS aux meta OTA 0x1FE000/0x1FF000 ni au secteur config 0x1F0000) :
 //   0x1E0000..0x1EEFFF  ring : 15 secteurs de 4 Ko
@@ -44,7 +44,7 @@ void bb_flash_unlock(void);
 extern volatile int req_log_erase;
 extern volatile int req_log_dump;
 
-// CRC16-CCITT (init 0xFFFF, poly 0x1021) â€” partage blackbox / macro
+// CRC16-CCITT (init 0xFFFF, poly 0x1021) — partage blackbox / macro
 static inline uint16_t bb_crc16(const uint8_t *d, size_t n) {
     uint16_t c = 0xFFFFu;
     for (size_t i = 0; i < n; i++) {

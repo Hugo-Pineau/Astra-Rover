@@ -1,11 +1,11 @@
-// cfgstore.c â€” configuration persistÃ©e en flash, secteur dÃ©diÃ© 0x1F0000 (4 Ko, zone LIBRE).
+// cfgstore.c — configuration persistée en flash, secteur dédié 0x1F0000 (4 Ko, zone LIBRE).
 //
 //  - cfg_boot() : lecture au boot (XIP, pas d'operation flash) si magic+version+crc OK,
-//    sinon valeurs par dÃ©faut de config.h ; applique le token (cfg.rover_token, lu par
+//    sinon valeurs par défaut de config.h ; applique le token (cfg.rover_token, lu par
 //    net.c) et la table des SSIDs (wifi.c) AVANT wifi_init.
-//  - cfg_save() : Ã©criture atomique = erase du secteur + program page par page,
-//    core1 parkÃ© EN RAM pendant TOUTE l'Ã©criture (core1_pause/core1_parked de motors.c,
-//    handshake + __sev() au rÃ©veil, identique au park OTA) et watchdog nourri pendant.
+//  - cfg_save() : écriture atomique = erase du secteur + program page par page,
+//    core1 parké EN RAM pendant TOUTE l'écriture (core1_pause/core1_parked de motors.c,
+//    handshake + __sev() au réveil, identique au park OTA) et watchdog nourri pendant.
 //    flash_range_erase/program du SDK 2.1.1 sont __no_inline_not_in_flash_func (RAM),
 //    on les appelle IRQ off comme ota.c ; la source du program est un buffer en RAM.
 #include "config.h"
@@ -18,7 +18,7 @@ _Static_assert(WIFI_NB_SSID == CFG_WIFI_MAX, "WIFI_NB_SSID == CFG_WIFI_MAX");
 
 cfg_store_t cfg;
 
-// ---- CRC32 (poly 0xEDB88320, init 0xFFFFFFFF, final ~) â€” mÃªme algo que ota.c ----
+// ---- CRC32 (poly 0xEDB88320, init 0xFFFFFFFF, final ~) — même algo que ota.c ----
 static uint32_t crc32_calc(const uint8_t *d, size_t n) {
     uint32_t c = 0xFFFFFFFFu;
     for (size_t i = 0; i < n; i++) {
@@ -41,7 +41,7 @@ void cfg_defaults(void) {
     cfg.speed_min        = CFG_SPEED_MIN_DEF;
     cfg.speed_max        = CFG_SPEED_MAX_DEF;
     cfg.bat_warn_v       = CFG_BAT_WARN_V_DEF;
-    cfg.bat_crit_v       = 0.0f;   // (!) PROTECTION BATTERIE DESACTIVEE volontairement â€” NE JAMAIS REACTIVER (ne pas remettre 6.4 : bloque le rover)
+    cfg.bat_crit_v       = 0.0f;   // (!) PROTECTION BATTERIE DESACTIVEE volontairement — NE JAMAIS REACTIVER (ne pas remettre 6.4 : bloque le rover)
                                    // 0 = lockout batterie OFF. Risque de decharge profonde accepte (deja constate a 4,0 V)
                                    // -> charger la 2S LiPo avant chaque session. Ne pas rouvrir ce point.
 
@@ -55,7 +55,7 @@ void cfg_defaults(void) {
     cfg.ota_allow_unsigned = CFG_OTA_ALLOW_UNSIGNED_DEF;  // q-otasign : "flash" non signe refuse par defaut
 }
 
-// sanity de l'image lue en flash (NaN compris) : si doute -> dÃ©faut, jamais de crash
+// sanity de l'image lue en flash (NaN compris) : si doute -> défaut, jamais de crash
 static bool cfg_sane(const cfg_store_t *f) {
     if (!f->rover_token[0] || f->rover_token[CFG_TOKEN_LEN - 1] != 0) return false;
     if (f->speed_min < 1 || f->speed_min > 100) return false;
@@ -77,9 +77,9 @@ static bool cfg_sane(const cfg_store_t *f) {
 
 bool cfg_flash_valid(void) {
     // MIGRATION (fusion integration2) : version == CFG_VERSION (2) EXIGE ->
-    // une image v1 (avant q-lowpower/q-otasign) est REJETEE, pas complÃ©tÃ©e :
+    // une image v1 (avant q-lowpower/q-otasign) est REJETEE, pas complétée :
     // cfg_boot() retombe alors sur cfg_defaults() qui couvrent powersave,
-    // powersave_auto ET ota_allow_unsigned (defauts sÃ»rs, ota_allow_unsigned=0).
+    // powersave_auto ET ota_allow_unsigned (defauts sûrs, ota_allow_unsigned=0).
     const cfg_store_t *f = (const cfg_store_t *)(XIPB + CFG_FLASH_OFF);
     return f->magic == CFG_MAGIC && f->version == CFG_VERSION &&
            cfg_crc_of(f) == f->crc && cfg_sane(f);
@@ -95,11 +95,11 @@ void cfg_sync_wifi_from_wifi(void) {
     }
 }
 
-// Charge la config au boot : dÃ©faut, puis flash si valide ; applique token + SSIDs.
+// Charge la config au boot : défaut, puis flash si valide ; applique token + SSIDs.
 // A appeler depuis main() AVANT wifi_init().
 void cfg_boot(void) {
     cfg_defaults();
-    wifi_cfg_defaults();          // table wifi = dÃ©fauts de compilation (wifi.c)
+    wifi_cfg_defaults();          // table wifi = défauts de compilation (wifi.c)
     if (cfg_flash_valid()) {
         const cfg_store_t *f = (const cfg_store_t *)(XIPB + CFG_FLASH_OFF);
         cfg = *f;                 // copie XIP -> RAM (lecture seule, autorisee hors flash op)
@@ -113,7 +113,7 @@ void cfg_boot(void) {
         printf("CFG: chargee depuis flash 0x%06lx (crc=%08lx)\n",
                (unsigned long)CFG_FLASH_OFF, (unsigned long)cfg.crc);
     } else {
-        cfg_sync_wifi_from_wifi();   // cfg.wifi reflete les dÃ©fauts wifi
+        cfg_sync_wifi_from_wifi();   // cfg.wifi reflete les défauts wifi
         printf("CFG: flash absente/invalide -> valeurs par defaut\n");
     }
     printf("CFG: token='%s' speed=[%ld..%ld] bat_warn=%.1f bat_crit=%.1f tilt=%.2f anti_pat=%d powersave=%d auto=%d ota_unsigned=%d\n",
@@ -124,9 +124,9 @@ void cfg_boot(void) {
 }
 
 // Ecriture atomique du secteur 0x1F0000 : erase secteur + program page par page.
-// core1 est parkÃ© EN RAM pendant toute l'Ã©criture (comme pour l'OTA) et le watchdog
-// est nourri pendant l'attente du park et entre les opÃ©rations flash.
-// Retourne 0 si OK (et vÃ©rifiÃ© en relisant la flash), -1 sinon.
+// core1 est parké EN RAM pendant toute l'écriture (comme pour l'OTA) et le watchdog
+// est nourri pendant l'attente du park et entre les opérations flash.
+// Retourne 0 si OK (et vérifié en relisant la flash), -1 sinon.
 int cfg_save(void) {
     static uint8_t buf[FLASH_SECTOR_SIZE];   // source du program : RAM, jamais XIP
     cfg_sync_wifi_from_wifi();               // table wifi courante -> image
@@ -143,7 +143,7 @@ int cfg_save(void) {
     uint32_t t0 = time_us_32();
     while (!core1_parked && (int32_t)(time_us_32() - t0) < 200000) {
         watchdog_update();
-        if (cyw43_up) cyw43_arch_poll();   // le rÃ©seau reste vivant pendant l'attente du park (N1)
+        if (cyw43_up) cyw43_arch_poll();   // le réseau reste vivant pendant l'attente du park (N1)
         sleep_us(200);
     }
     if (!core1_parked) {
@@ -165,12 +165,12 @@ int cfg_save(void) {
     restore_interrupts(ints);
     watchdog_update();
 
-    // 3. rÃ©veil de core1 APRES la fin des opÃ©rations flash
+    // 3. réveil de core1 APRES la fin des opérations flash
     core1_pause = 0;
     __compiler_memory_barrier();
     __sev();
 
-    // 4. vÃ©rification : relit la flash et compare
+    // 4. vérification : relit la flash et compare
     const cfg_store_t *f = (const cfg_store_t *)(XIPB + CFG_FLASH_OFF);
     if (f->magic != CFG_MAGIC || f->crc != img.crc ||
         memcmp(f, &img, sizeof img) != 0) {

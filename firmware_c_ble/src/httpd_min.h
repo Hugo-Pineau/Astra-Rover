@@ -1,4 +1,4 @@
-// httpd_min.h â€” mini serveur HTTP raw lwIP sur port 8080 (NO_SYS=1, mode poll).
+// httpd_min.h — mini serveur HTTP raw lwIP sur port 8080 (NO_SYS=1, mode poll).
 //
 // Meme pattern que net.c : pcb listen + callbacks sur core0 via cyw43_arch_poll(),
 // AUCUN tcp_write/tcp_output dans un callback (les reponses passent par un ring TX

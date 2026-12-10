@@ -1,4 +1,4 @@
-// tests/mock/lwip/tcp.h â€” mock host : surface lwIP raw strictement utilisee par net.c.
+// tests/mock/lwip/tcp.h — mock host : surface lwIP raw strictement utilisee par net.c.
 // Les tests appellent le parser directement : aucune connexion TCP reelle.
 #pragma once
 #include <stdint.h>

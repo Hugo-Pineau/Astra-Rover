@@ -1,4 +1,4 @@
-// ota.c â€” OTA WiFi : reception en slot B + meta, application au boot (A <- B, backup BK).
+// ota.c — OTA WiFi : reception en slot B + meta, application au boot (A <- B, backup BK).
 //
 // REGLES DE SECURITE (causes des bricks passes) :
 //  - flash_copy_run / ota_apply_run / ota_restore_bk_run / crc32_* sont
@@ -160,7 +160,7 @@ static uint8_t ota_buf[FLASH_SECTOR_SIZE];
 
 // Reveille core1 (parque en RAM pendant l'OTA) : a appeler a chaque sortie d'OTA,
 // JAMAIS avant la fin des operations flash (restore_interrupts) : core1 ne doit
-// pas reexÃ©cuter de code flash pendant une erase/program.
+// pas reexécuter de code flash pendant une erase/program.
 static void ota_unpark(void) {
     core1_pause = 0;
     __compiler_memory_barrier();
@@ -182,7 +182,7 @@ void ota_abort(void) {
     ota_hash_done = 0;
 }
 
-// ------------------------- OTA signÃ©e (Ed25519, q-otasign) --------------------
+// ------------------------- OTA signée (Ed25519, q-otasign) --------------------
 // Pass 1 de "flashs <len> <sig>" : on recoit l'image et on la HACHE (SHA-512)
 // sans AUCUNE erase/ecriture flash (slot B inchange si la signature est KO).
 // La verification Ed25519 (pure CPU, ~10-30 ms) est faite par ota_verify_sig

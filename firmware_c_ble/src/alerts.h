@@ -1,4 +1,4 @@
-// alerts.h â€” alertes & surveillance : batterie (seuils warn/crit), detection de
+// alerts.h — alertes & surveillance : batterie (seuils warn/crit), detection de
 // renversement via IMU (tilt), et ligne "status" pour le protocole TCP.
 //
 // Tout est pilote depuis la BOUCLE PRINCIPALE (serveur_tcp) via alerts_poll() :

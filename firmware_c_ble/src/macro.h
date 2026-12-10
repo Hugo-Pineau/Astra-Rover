@@ -1,4 +1,4 @@
-// macro.h â€” macros de commandes : "rec <nom>" enregistre les commandes
+// macro.h — macros de commandes : "rec <nom>" enregistre les commandes
 // mot/move/speed/stop avec timestamps relatifs, "play <nom>" les rejoue.
 //
 // Stockage RAM : tableau de MACRO_MAX macros x MACRO_CMD_MAX commandes

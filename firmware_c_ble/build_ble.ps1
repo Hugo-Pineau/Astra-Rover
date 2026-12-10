@@ -1,4 +1,4 @@
-# build_ble.ps1 â€” build de la variante BLE (firmware_c_ble) dans build_ble/.
+# build_ble.ps1 — build de la variante BLE (firmware_c_ble) dans build_ble/.
 #
 # Memes flags que ../firmware_c/build.ps1 (meme toolchain, meme SDK, memes
 # definitions de pile) ; seul le repertoire de build change (build_ble) et une

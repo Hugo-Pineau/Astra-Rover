@@ -1,1 +1,412 @@
-[object Object]
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Documentation Technique - Projet Rover Astra</title>
+    <style>
+        @page { size: A4; margin: 2cm; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .cover-page {
+            text-align: center;
+            padding: 100px 0;
+            background: linear-gradient(135deg, #1a237e, #303f9f);
+            color: white;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+        .cover-page h1 { font-size: 2.5em; margin-bottom: 20px; }
+        .cover-page .subtitle { font-size: 1.2em; font-weight: 300; margin-bottom: 30px; }
+        .cover-page .logo { font-size: 3em; margin-bottom: 20px; }
+        .cover-page .date { font-size: 0.9em; opacity: 0.8; }
+        h1, h2, h3, h4 { color: #1a237e; margin-top: 30px; }
+        h1 { border-bottom: 3px solid #1a237e; padding-bottom: 10px; }
+        h2 { border-bottom: 2px solid #303f9f; padding-bottom: 8px; }
+        h3 { border-bottom: 1px solid #5c6bc0; padding-bottom: 5px; }
+        code {
+            background: #f5f5f5;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.9em;
+        }
+        pre {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.85em;
+            border-left: 4px solid #1a237e;
+        }
+        .code-block {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 15px 0;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.85em;
+            border-left: 4px solid #1a237e;
+            overflow-x: auto;
+            white-space: pre-wrap;
+        }
+        .keyword { color: #d63384; }
+        .string { color: #20c997; }
+        .comment { color: #6c757d; font-style: italic; }
+        .number { color: #fd7e14; }
+        .function { color: #0d6efd; }
+        .class { color: #6610f2; }
+        .variable { color: #212529; }
+        table { border-collapse: collapse; width: 100%; margin: 20px 0; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: left; }
+        th { background: #1a237e; color: white; }
+        tr:nth-child(even) { background: #f8f9fa; }
+        .info-box {
+            background: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        .warning-box {
+            background: #fff3e0;
+            border-left: 4px solid #ff9800;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        .important-box {
+            background: #fce4ec;
+            border-left: 4px solid #e91e63;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        .toc {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 5px;
+            margin-bottom: 30px;
+        }
+        .toc ul { list-style: none; padding-left: 0; }
+        .toc li { margin: 8px 0; }
+        .toc a { color: #1a237e; text-decoration: none; }
+        .toc a:hover { text-decoration: underline; }
+        .section { page-break-after: always; }
+        .no-break { page-break-inside: avoid; }
+        .line-number {
+            color: #6c757d;
+            font-size: 0.8em;
+            display: inline-block;
+            width: 40px;
+            text-align: right;
+            padding-right: 10px;
+        }
+        .explanation {
+            margin-top: 10px;
+            padding-left: 50px;
+            color: #495057;
+        }
+        @media print {
+            body { max-width: none; }
+            .cover-page { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+        .line { margin: 5px 0; }
+    </style>
+</head>
+<body>
+
+<!-- Page de garde -->
+<div class="cover-page">
+    <div class="logo">&#128640;</div>
+    <h1>PROJET ROVER ASTRAL</h1>
+    <div class="subtitle">Documentation Technique ComplÃ¨te</div>
+    <div>Base MicroPython pour Raspberry Pi Pico W</div>
+    <div class="date">Projet IPSA Lyon - Semestre 2</div>
+</div>
+
+<div class="section">
+    <h1>Sommaire</h1>
+    <div class="toc">
+        <ul>
+            <li><a href="#intro">1. Introduction</a></li>
+            <li><a href="#archi">2. Architecture MatÃ©rielle</a></li>
+            <li><a href="#structure">3. Structure GÃ©nÃ©rale du Code</a></li>
+            <li><a href="#sec1">4. Section 1 : Imports</a></li>
+            <li><a href="#sec2">5. Section 2 : Configuration</a>
+                <ul>
+                    <li><a href="#i2c">5.1 Bus I2C</a></li>
+                    <li><a href="#driver">5.2 Driver MCC</a></li>
+                    <li><a href="#encodeurs">5.3 Encodeurs</a></li>
+                    <li><a href="#servo">5.4 Servomoteur</a></li>
+                    <li><a href="#sr05">5.5 Capteur SRF05</a></li>
+                    <li><a href="#params">5.6 ParamÃ¨tres Rover</a></li>
+                </ul>
+            </li>
+            <li><a href="#sec3">6. Section 3 : PiloteMCC & Moteur</a>
+                <ul><li><a href="#pilote">6.1 Classe PiloteMCC</a></li><li><a href="#moteur">6.2 Classe Moteur</a></li></ul>
+            </li>
+            <li><a href="#sec4">7. Section 4 : Classe Encodeur</a></li>
+            <li><a href="#sec5">8. Section 5 : Classe Rover</a></li>
+            <li><a href="#sec6">9. Section 6 : Classe CapteurSRF05</a></li>
+            <li><a href="#sec7">10. Section 7 : Classe ServoSG90</a></li>
+            <li><a href="#sec8">11. Section 8 : Classe IMU</a></li>
+            <li><a href="#sec9">12. Section 9 : Programme Principal</a>
+                <ul>
+                    <li><a href="#scan">12.1 scanner_bus_i2c</a></li>
+                    <li><a href="#start">12.2 sequence_demarrage</a></li>
+                    <li><a href="#loop">12.3 boucle_evitement</a></li>
+                    <li><a href="#entry">12.4 Point d'entree</a></li>
+                </ul>
+            </li>
+            <li><a href="#config">13. Points Ã  Configurer</a></li>
+        </ul>
+    </div>
+</div>
+
+<div class="section">
+    <h1 id="intro">1. Introduction</h1>
+    <div class="info-box">
+        <p>Ce document fournit une explication <strong>ligne par ligne, bloc par bloc</strong> du code MicroPython du projet Rover Astra (IPSA Lyon).</p>
+        <p>Le rover utilise un chassis Ã  <strong>4 roues Mecanum</strong> offrant une mobilitÃ© omnidirectionnelle.</p>
+    </div>
+    <h3>1.1 Objectifs PÃ©dagogiques</h3>
+    <ul>
+        <li>MaÃ®triser la communication I2C entre microcontrÃ´leurs</li>
+        <li>ImplÃ©menter une cinÃ©matique Mecanum</li>
+        <li>GÃ©rer des pÃ©riphÃ©riques variÃ©s (capteurs, actionneurs)</li>
+        <li>DÃ©velopper un comportement autonome d'Ã©vitement d'obstacles</li>
+    </ul>
+</div>
+
+<div class="section">
+    <h1 id="archi">2. Architecture MatÃ©rielle</h1>
+    <h3>2.1 SchÃ©ma Global</h3>
+    <pre>
+Raspberry Pi Pico W (RP2040, 133 MHz) [MicroPython - StratÃ©gie]
+          |
+          |-- I2C0 (GP0=SDA, GP1=SCL)
+          v
+Carte STM32/IPSA (STM32F103) [Firmware - Relais]
+          |
+          |-- PWM (IN1-IN4, ENA/ENB)
+          v
+Ponts en H L298N [Ã‰tage de puissance]
+          |
+          v
+4 Moteurs TT + Roues Mecanum + Encodeurs
+    </pre>
+    <h3>2.2 PÃ©riphÃ©riques</h3>
+    <table>
+        <tr><th>Composant</th><th>RÃ´le</th><th>Broches</th><th>Interface</th></tr>
+        <tr><td>SRF05</td><td>TÃ©lÃ©mÃ©trie ultrason</td><td>GP16 (Trig), GP17 (Echo)</td><td>GPIO</td></tr>
+        <tr><td>SG90</td><td>Servomoteur (orientation capteur)</td><td>GP22</td><td>PWM</td></tr>
+        <tr><td>IMU</td><td>Centrale inertielle</td><td>SDA=GP0, SCL=GP1</td><td>I2C0</td></tr>
+        <tr><td>78M05</td><td>RÃ©gulateur 5V</td><td>Sur carte</td><td>Alim</td></tr>
+        <tr><td>Encodeurs</td><td>Mesure de rotation</td><td>Ã€ dÃ©finir</td><td>GPIO (IRQ)</td></tr>
+    </table>
+</div>
+
+<div class="section">
+    <h1 id="structure">3. Structure GÃ©nÃ©rale du Code</h1>
+    <p>Le fichier <code>main.py</code> est organisÃ© en <strong>9 sections</strong> :</p>
+    <table>
+        <tr><th>Section</th><th>Lignes</th><th>Description</th></tr>
+        <tr><td>1. Imports</td><td>30-34</td><td>Import des modules MicroPython</td></tr>
+        <tr><td>2. Configuration</td><td>36-90</td><td>Constantes et broches</td></tr>
+        <tr><td>3. PiloteMCC + Moteur</td><td>92-150</td><td>Communication I2C avec STM32</td></tr>
+        <tr><td>4. Encodeur</td><td>152-185</td><td>Gestion des encodeurs optiques</td></tr>
+        <tr><td>5. Rover</td><td>187-275</td><td>CinÃ©matique Mecanum</td></tr>
+        <tr><td>6. CapteurSRF05</td><td>277-315</td><td>Mesure ultrason</td></tr>
+        <tr><td>7. ServoSG90</td><td>317-345</td><td>ContrÃ´le servomoteur</td></tr>
+        <tr><td>8. IMU</td><td>347-375</td><td>DÃ©tection IMU</td></tr>
+        <tr><td>9. Programme Principal</td><td>377-548</td><td>Initialisation + boucle d'Ã©vitement</td></tr>
+    </table>
+    <div class="info-box">
+        <p><strong>Flux d'exÃ©cution :</strong> Au dÃ©marrage, MicroPython exÃ©cute le code dans <code>if __name__ == "__main__":</code> qui appelle <code>sequence_demarrage()</code> puis <code>boucle_evitement()</code>.</p>
+    </div>
+</div>
+
+<div class="section">
+    <h1 id="sec1">4. Section 1 : Imports (Lignes 30-34)</h1>
+    <div class="code-block">
+<span class="line-number">30</span><span class="comment"># ---------------------------------------------------------------------------</span>
+<span class="line-number">31</span><span class="comment"># 1. IMPORTS</span>
+<span class="line-number">32</span><span class="comment"># ---------------------------------------------------------------------------</span>
+<span class="line-number">33</span><span class="keyword">from</span> <span class="string">machine</span> <span class="keyword">import</span> <span class="function">Pin</span>, <span class="function">PWM</span>, <span class="function">I2C</span>    <span class="comment"># I2C: bus serie 2 fils (SDA + SCL)</span>
+<span class="line-number">34</span><span class="keyword">import</span> <span class="string">utime</span>                         <span class="comment"># Horloge et temporisations</span>
+    </div>
+    <p><strong>Ligne 33 :</strong> <code>from machine import Pin, PWM, I2C</code></p>
+    <div class="explanation">
+        <p><strong>Pin</strong> : ContrÃ´le des broches GPIO (entrÃ©e/sortie)<br>
+        <strong>PWM</strong> : GÃ©nÃ©ration de signaux PWM (pour le servomoteur)<br>
+        <strong>I2C</strong> : Communication via bus I2C (STM32, IMU)</p>
+    </div>
+    <p><strong>Ligne 34 :</strong> <code>import utime</code></p>
+    <div class="explanation">
+        <p>Module pour les temporisations : <code>sleep_ms()</code>, <code>sleep_us()</code>, <code>ticks_us()</code>, <code>ticks_diff()</code><br>
+        <strong>Note</strong> : MicroPython utilise <code>utime</code> au lieu de <code>time</code> pour les opÃ©rations temps rÃ©el.</p>
+    </div>
+</div>
+
+<div class="section">
+    <h1 id="sec2">5. Section 2 : Configuration (Lignes 36-90)</h1>
+    
+    <h2 id="i2c">5.1 Configuration du Bus I2C (Lignes 38-46)</h2>
+    <div class="code-block">
+<span class="line-number">38</span><span class="comment"># --- Bus I2C ---------------------------------------------------------------</span>
+<span class="line-number">39</span><span class="comment"># Le driver MCC et l'IMU partagent le meme bus I2C0.</span>
+<span class="line-number">40</span><span class="comment"># Chaque peripherique possede une ADRESSE unique sur ce bus (7 bits, 0-127).</span>
+<span class="line-number">41</span><span class="comment"># Le demarrage scanne le bus et affiche les adresses trouvees.</span>
+<span class="line-number">42</span><span class="comment"># que celles du driver et de l'IMU y figurent avant de rouler.</span>
+<span class="line-number">43</span><span class="variable">I2C_NUMERO</span> = <span class="number">0</span>                <span class="comment"># I2C0 (bus materiel 0)</span>
+<span class="line-number">44</span><span class="variable">I2C_SDA</span> = <span class="number">0</span>                   <span class="comment"># GP0: ligne de donnees (SDA)</span>
+<span class="line-number">45</span><span class="variable">I2C_SCL</span> = <span class="number">1</span>                   <span class="comment"># GP1: ligne d'horloge (SCL)</span>
+<span class="line-number">46</span><span class="variable">I2C_FREQ_HZ</span> = <span class="number">400000</span>          <span class="comment"># 400 kHz: mode fast</span>
+    </div>
+    <p><strong>Lignes 38-42 :</strong> Documentation du bus I2C partagÃ© entre STM32 et IMU.</p>
+    <p><strong>Ligne 43 :</strong> <code>I2C_NUMERO = 0</code></p>
+    <div class="explanation">Bus I2C0 de la Pico W (2 bus disponibles : I2C0 et I2C1).</div>
+    <p><strong>Ligne 44 :</strong> <code>I2C_SDA = 0</code></p>
+    <div class="explanation">Broche GP0 = ligne de donnÃ©es SDA (Serial Data).</div>
+    <p><strong>Ligne 45 :</strong> <code>I2C_SCL = 1</code></p>
+    <div class="explanation">Broche GP1 = ligne d'horloge SCL (Serial Clock).</div>
+    <p><strong>Ligne 46 :</strong> <code>I2C_FREQ_HZ = 400000</code></p>
+    <div class="explanation">
+        FrÃ©quence du bus = 400 kHz (Fast Mode).
+        <ul>
+            <li>Standard Mode: 100 kHz</li>
+            <li><strong>Fast Mode: 400 kHz</strong> (mode utilisÃ©)</li>
+            <li>Fast Mode Plus: 1 MHz</li>
+        </ul>
+        <div class="warning-box">
+            <p>âš ï¸ Avec des cÃ¢bles longs, rÃ©duire Ã  100 kHz peut Ãªtre nÃ©cessaire.</p>
+        </div>
+    </div>
+    
+    <h2 id="driver">5.2 Configuration Driver MCC (Lignes 48-64)</h2>
+    <div class="code-block">
+<span class="line-number">48</span><span class="comment"># --- Driver MCC (carte STM32 + L298N) --------------------------------------</span>
+<span class="line-number">49</span><span class="comment"># Architecture en 2 niveaux:</span>
+<span class="line-number">50</span><span class="comment">#   Pico W --I2C--> carte STM32/IPSA --PWM--> L298N --> 4 moteurs TT</span>
+<span class="line-number">51</span><span class="comment"># La Pico n'ecrit jamais directement dans le L298N.</span>
+<span class="line-number">52</span><span class="comment"># consignes de vitesse/sens a la carte STM32.</span>
+<span class="line-number">55</span><span class="comment"># PROTOCOLE I2C A CONFIRMER avec la doc firmware STM32:</span>
+<span class="line-number">56</span><span class="comment">#   - adresse I2C de la carte (scan au demarrage la donnera)</span>
+<span class="line-number">57</span><span class="comment">#   - registre/zone memoire de la consigne</span>
+<span class="line-number">58</span><span class="comment">#   - format des donnees (4 octets? trame structuree?)</span>
+<span class="line-number">59</span><span class="comment"># C'EST LE SEUL ENDROIT A MODIFIER si la doc IPSA differe.</span>
+<span class="line-number">61</span><span class="variable">ADRESSE_DRIVER</span> = <span class="number">0x08</span>        <span class="comment"># Adresse I2C de la carte STM32 (hypothese)</span>
+<span class="line-number">62</span><span class="variable">REGISTRE_CMD</span> = <span class="number">0x00</span>          <span class="comment"># Registre de debut de la zone de consigne</span>
+<span class="line-number">63</span><span class="variable">MOTEURS</span> = (<span class="string">"avant_gauche"</span>, <span class="string">"avant_droit"</span>,
+<span class="line-number">64</span>           <span class="string">"arriere_gauche"</span>, <span class="string">"arriere_droit"</span>)
+    </div>
+    <p><strong>Lignes 48-59 :</strong> Documentation de l'architecture en 2 niveaux et du protocole.</p>
+    <div class="important-box">
+        <p>ðŸ”´ <strong>Point critique :</strong> <code>PiloteMCC.envoyer()</code> est le SEUL endroit Ã  modifier si le protocole I2C diffÃ¨re.</p>
+    </div>
+    <p><strong>Ligne 61 :</strong> <code>ADRESSE_DRIVER = 0x08</code></p>
+    <div class="explanation">
+        Adresse I2C <strong>hypothÃ©tique</strong> de la carte STM32 (0x08 = 8 en dÃ©cimal).
+        <div class="warning-box">
+            <p>âš ï¸ Ã€ vÃ©rifier via <code>scanner_bus_i2c()</code> au dÃ©marrage. Si diffÃ©rente, corriger ici ET dans <code>PiloteMCC.__init__()</code>.</p>
+        </div>
+    </div>
+    <p><strong>Ligne 62 :</strong> <code>REGISTRE_CMD = 0x00</code></p>
+    <div class="explanation">Adresse du registre de commande dans la mÃ©moire STM32 (Ã  confirmer avec la doc firmware).</div>
+    <p><strong>Lignes 63-64 :</strong> <code>MOTEURS = (...) </code></p>
+    <div class="explanation">
+        Tuple dÃ©finissant l'ordre d'envoi des consignes aux 4 moteurs.<br>
+        <strong>Ordre :</strong> avant_gauche â†’ avant_droit â†’ arriere_gauche â†’ arriere_droit<br>
+        <strong>CorrÃ©lation :</strong> UtilisÃ© dans <code>PiloteMCC.__init__()</code>, <code>Rover.__init__()</code>, et <code>Rover.deplacer()</code>.<br>
+        <strong>âš ï¸</strong> Doit correspondre exactement Ã  l'ordre attendu par le firmware STM32.
+    </div>
+    
+    <h2 id="encodeurs">5.3 Configuration Encodeurs (Lignes 66-75)</h2>
+    <div class="code-block">
+<span class="line-number">66</span><span class="comment"># --- Encodeurs ---------------------------------------------------------------</span>
+<span class="line-number">67</span><span class="comment"># Broches non definies sur le schema. Relevez le cablage reel.</span>
+<span class="line-number">68</span><span class="comment"># Mettre broche a None desactive l'encodeur.</span>
+<span class="line-number">70</span><span class="variable">BROCHES_ENCODEURS</span> = {
+<span class="line-number">71</span>    <span class="string">"avant_gauche"</span>:   <span class="keyword">None</span>,   <span class="comment"># ex: 14</span>
+<span class="line-number">72</span>    <span class="string">"avant_droit"</span>:    <span class="keyword">None</span>,   <span class="comment"># ex: 15</span>
+<span class="line-number">73</span>    <span class="string">"arriere_gauche"</span>: <span class="keyword">None</span>,   <span class="comment"># ex: 19</span>
+<span class="line-number">74</span>    <span class="string">"arriere_droit"</span>:  <span class="keyword">None</span>,   <span class="comment"># ex: 26</span>
+<span class="line-number">75</span>}
+    </div>
+    <p><strong>Lignes 66-68 :</strong> Avertissement : broches Ã  relever sur le rover rÃ©el.</p>
+    <div class="important-box">
+        <p>ðŸ”´ <strong>Ã€ faire en sÃ©ance :</strong> Identifier les broches GPx rÃ©elles des encodeurs et les reporter ici.</p>
+    </div>
+    <p><strong>Lignes 70-75 :</strong> <code>BROCHES_ENCODEURS = {...}</code></p>
+    <div class="explanation">
+        Dictionnaire associant chaque moteur Ã  sa broche d'encodeur.<br>
+        <strong>Format :</strong> <code>{nom_moteur: broche_GP}</code><br>
+        <strong>Valeurs actuelles :</strong> Toutes Ã  <code>None</code> (encodeurs dÃ©sactivÃ©s)<br>
+        <strong>Utilisation :</strong> Dans <code>Rover.__init__()</code> pour crÃ©er les objets Encodeur.
+    </div>
+    
+    <h2 id="servo">5.4 Configuration Servomoteur (Ligne 78)</h2>
+    <div class="code-block">
+<span class="line-number">77</span><span class="comment"># --- Servomoteur SG90 ---------------------------------------------------------</span>
+<span class="line-number">78</span><span class="variable">SERVO_PIN</span> = <span class="number">22</span>                <span class="comment"># GP22: PWM du servomoteur</span>
+    </div>
+    <p><strong>Ligne 78 :</strong> <code>SERVO_PIN = 22</code></p>
+    <div class="explanation">
+        Broche GP22 pour le signal PWM du servomoteur SG90.<br>
+        <strong>RÃ´le :</strong> Oriente le capteur ultrason SRF05 pour balayage gauche/droite.<br>
+        <strong>Validation :</strong> Correspond au schÃ©ma de cÃ¢blage.<br>
+        <strong>Utilisation :</strong> <code>ServoSG90.__init__(SERVO_PIN)</code>.
+    </div>
+    
+    <h2 id="sr05">5.5 Configuration Capteur SRF05 (Lignes 81-82)</h2>
+    <div class="code-block">
+<span class="line-number">80</span><span class="comment"># --- Capteur ultrason SRF05 -------------------------------------------------------</span>
+<span class="line-number">81</span><span class="variable">SRF05_TRIG</span> = <span class="number">16</span>               <span class="comment"># GP16: declenchement</span>
+<span class="line-number">82</span><span class="variable">SRF05_ECHO</span> = <span class="number">17</span>               <span class="comment"># GP17: duree echo</span>
+    </div>
+    <p><strong>Lignes 81-82 :</strong> Broches du capteur SRF05</p>
+    <div class="explanation">
+        <ul>
+            <li><code>SRF05_TRIG = 16</code> : GP16 = sortie Trig (impulsion 10Âµs pour dÃ©clencher salve ultrason)</li>
+            <li><code>SRF05_ECHO = 17</code> : GP17 = entrÃ©e Echo (mesure durÃ©e signal haut = temps de vol)</li>
+        </ul>
+        <strong>Principe :</strong>
+        <ol>
+            <li>Envoyer impulsion 10Âµs sur Trig</li>
+            <li>SRF05 Ã©met salve ultrason 40 kHz</li>
+            <li>Mesurer durÃ©e Echo haut</li>
+            <li>Distance = durÃ©e Ã— 0.0343 / 2 cm (vitesse son 343 m/s, aller-retour)</li>
+        </ol>
+        <strong>Utilisation :</strong> <code>CapteurSRF05.__init__(SRF05_TRIG, SRF05_ECHO)</code>.
+    </div>
+    
+    <h2 id="params">5.6 ParamÃ¨tres GÃ©nÃ©raux (Lignes 85-90)</h2>
+    <div class="code-block">
+<span class="line-number">85</span><span class="variable">RAYON_ROUE_CM</span> = <span class="number">3.0</span>           <span class="comment"># 60mm diametre = 3cm rayon</span>
+<span class="line-number">86</span><span class="variable">IMPULSIONS_PAR_TOUR</span> = <span class="number">20</span>      <span class="comment"># Encoder Yahboom</span>
+<span class="line-number">88</span><span class="variable">DISTANCE_SECURITE_CM</span> = <span class="number">30</span>     <span class="comment"># Seuil evitement</span>
+<span class="line-number">89</span><span class="variable">VITESSE_DEFAUT</span> = <span class="number">0.5</span>          <span class="comment"># 50% vitesse max</span>
+<span class="line-number">90</span><span class="variable">PICO_LED</span> = <span class="string">"LED"</span>              <span class="comment"># LED temoin Pico W</span>
+    </div>
+    <p><strong>Ligne 85 :</strong> <code>RAYON_ROUE_CM = 3.0</code></p>
+    <div class="explanation">Rayon des roues Mecanum = 3 cm (diamÃ¨tre 60 mm). UtilisÃ© dans <code>Encodeur.distance_cm()</code>.</div>
+    <p><strong>Ligne 86 :</strong> <code>IMPULSIONS_PAR_TOUR = 20</code></p>
+    <div class="explanation">
+        Nombre d'impulsions encodeur par tour de roue (valeur Yahboom).
+        <div class="warning-box">âš ï¸ Ã€ vÃ©rifier avec la fiche technique des encodeurs rÃ©els.</div>
+    </div>
+    <p><strong>Ligne 88 :</strong> <code>DISTANCE_SECURITE_CM = 30</code></p>
+    <div class="explanation">Seuil de dÃ©tection d'obstacle (cm). Si distance < 30 cm â†’ procÃ©dure d'Ã©vitement dÃ©clenchÃ©e.</div>
+    <p><strong>Ligne 89 :</strong> <code>VITESSE_DEFAUT = 0.5</code></p>
+    <div class="explanation">Vitesse de croisiÃ¨re = 50% de la vitesse maximale (0.0 Ã  1.0).</div>
+    <p><strong>Ligne 90 :</strong> <code>PICO_LED = "LED"</code></p>
+    <div class="explanation">Nom de la broche de la LED intÃ©grÃ©e de la Pico W (utilisÃ©e comme tÃ©moin visuel).</div>
+</div>

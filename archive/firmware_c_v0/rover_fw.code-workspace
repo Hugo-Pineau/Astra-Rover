@@ -1,1 +1,19 @@
-[object Object]
+{
+    "folders": [
+        {
+            "name": "firmware_c",
+            "path": "."
+        },
+        {
+            "name": "pico-sdk",
+            "path": "C:/pico-sdk"
+        }
+    ],
+    "settings": {
+        "cmake.generator": "Ninja",
+        "cmake.buildDirectory": "${workspaceFolder:firmware_c}/build",
+        "files.exclude": {
+            "**/build": false
+        }
+    }
+}

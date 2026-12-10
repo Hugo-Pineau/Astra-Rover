@@ -52,16 +52,16 @@ CFG = CONN.charger() if CONN else {'actif': 'local', 'profils': {}}
 PROFIL = CFG.get('actif', 'local')
 PORT = int(os.environ.get('ROVER_PORT', 4242))
 PING_EVERY_S = 10                       # keepalive : NAT + anti "client inactif 60 s"
-TOKEN_DEFAUT = 'ASTRA-SET-PROD-TOKEN-HERE'
+TOKEN_DEFAUT = 'ASTRA-CHANGE-ME-7f3d9a2c'
 
 if len(sys.argv) > 1:
     IP = sys.argv[1]                    # py rover_app.py <IP>
 elif os.environ.get('ROVER_HOST'):
     IP = os.environ['ROVER_HOST']       # set ROVER_HOST=<ip VPS ou tailnet>
 elif CONN:
-    IP = CONN.resoudre(CFG)[0] or '<IP-ROVER-LOCAL>'
+    IP = CONN.resoudre(CFG)[0] or '10.194.178.52'
 else:
-    IP = '<IP-ROVER-LOCAL>'
+    IP = '10.194.178.52'
 
 # move vx vy w : vx=avant, vy>0 = DROITE physique (firmware inverse vy), w=rotation.
 # Touches type jeu video (hold-to-move). Convention carte : x=avant, y=GAUCHE (donc droite = -y).
@@ -1408,7 +1408,7 @@ class App:
     def _copy_push_addr(self):
         try:
             self.root.clipboard_clear()
-            self.root.clipboard_append(getattr(self, '_push_addr', '<IP-TAILSCALE>:9090'))
+            self.root.clipboard_append(getattr(self, '_push_addr', '100.88.201.6:9090'))
             self.log('📋 copié dans le presse-papiers : %s' % getattr(self, '_push_addr', '?'))
         except Exception as e:
             self.log('clipboard: %s' % e)
@@ -1423,60 +1423,5 @@ class App:
         c0.pack(fill='x', pady=6)
         row = tk.Frame(b0, bg=_raised); row.pack(fill='x', padx=6, pady=4)
         ttk.Label(row, text='URL pull:').pack(side='left')
-        self.video_url = tk.StringVar(value=cfg.get('url', 'http://<IP-TAILSCALE>:8081/video'))
+        self.video_url = tk.StringVar(value=cfg.get('url', 'http://100.75.57.23:8081/video'))
         ttk.Entry(row, textvariable=self.video_url, width=38).pack(side='left', padx=4)
-        ttk.Button(row, text='▶ Start', command=self.video_start).pack(side='left', padx=4)
-        ttk.Button(row, text='■ Stop', command=self.video_stop).pack(side='left')
-        ttk.Button(row, text='⇪ Push (réception :9090)', command=self.video_push).pack(side='left', padx=8)
-        # IP de ce PC pour le champ push du téléphone (<IP-PC>:9090)
-        iprow = tk.Frame(b0, bg=_raised); iprow.pack(fill='x', padx=6, pady=2)
-        self.video_ip_lbl = ttk.Label(iprow, text='IP de ce PC : …')
-        self.video_ip_lbl.pack(side='left')
-        ttk.Button(iprow, text='📋 copier <IP>:9090', command=self._copy_push_addr).pack(side='left', padx=4)
-        self._push_addr = '<IP-TAILSCALE>:9090'
-        self._refresh_pc_ips()
-        self.video_lbl = ttk.Label(b0, text='arrêtée — appli AstraRover (téléphone) : ▶ Start (pull :8081) ou ⇪ Push (:9090)')
-        self.video_lbl.pack(anchor='w', padx=6, pady=2)
-        ttk.Label(b0, text='pare-feu : si le push ne se connecte pas, autoriser python.exe sur les réseaux privés au prompt Windows, ou (admin) : New-NetFirewallRule -DisplayName "AstraRover MJPEG push :9090" -Direction Inbound -Protocol TCP -LocalPort 9090 -Action Allow -Profile Any',
-                  wraplength=620, foreground='#999999').pack(anchor='w', padx=6, pady=2)
-        c1, b1 = self._card(main, 'FLUX EN DIRECT')
-        c1.pack(fill='both', expand=True, pady=6)
-        self.video_cv = tk.Canvas(b1, bg='black', highlightthickness=0)
-        self.video_cv.pack(fill='both', expand=True, padx=6, pady=6)
-        self._mj = None
-        self._video_after = None
-        self._vt = None
-        # relance du dernier mode vidéo mémorisé (rover_video.json)
-        mode = cfg.get('mode')
-        if mode == 'push':
-            self.root.after(600, self.video_push)
-        elif mode == 'pull' and cfg.get('url'):
-            self.root.after(600, self.video_start)
-
-    def video_start(self):
-        self.video_stop()
-        url = self.video_url.get().strip()
-        self._save_video_cfg(url=url, mode='pull')
-        self._mj = MjpegReader(url, self.log)
-        self._mj.start()
-        self.video_lbl.configure(text='connexion à %s …' % url)
-        self._video_tick()
-
-    def video_stop(self):
-        if self._mj is not None:
-            self._mj.stop(); self._mj = None
-        if self._video_after is not None:
-            try: self.root.after_cancel(self._video_after)
-            except Exception: pass
-            self._video_after = None
-        self.video_lbl.configure(text='arrêtée')
-
-    def _video_tick(self):
-        mj = self._mj
-        if mj is None:
-            return
-        f = mj.latest()
-        if f:
-            try:
-                import io as _io
-                from PIL import Image, ImageTk

@@ -23,7 +23,7 @@ Deux modes :
       R2  perte côté client -> le rover accepte un nouveau client (reco auto)
 
     py tests_robustesse\\test_robustesse.py                 # simulation seule
-    py tests_robustesse\\test_robustesse.py --host <IP-TAILSCALE> --token $ROVER_TOKEN
+    py tests_robustesse\\test_robustesse.py --host 100.75.57.23 --token $ROVER_TOKEN
     py tests_robustesse\\test_robustesse.py --json
 
 Code retour : 0 = tous les tests OK, 1 = au moins un échec.

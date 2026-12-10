@@ -88,7 +88,7 @@ Retours intégrés au schéma + à la maquette (`mockup_interface.html` = `webap
 │ [Connexion PC-0]  [🖥️ Cockpit PC-1] [🗺️ Carte PC-2] [🚀 Missions PC-3]│
 │                  [📊 Données PC-4] [🤖 Robot PC-5] [⚙️ Réglages PC-6]│
 │                  [🥽 3D plein écran PC-7] · 🛠️ Dev/Test (onglet caché)│
-│  barre d'état : ● connecté <IP-ROVER-LOCAL> · RTT 23 ms · canal TCP 4242 · [STOP ■]
+│  barre d'état : ● connecté 10.194.178.52 · RTT 23 ms · canal TCP 4242 · [STOP ■]
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -157,7 +157,7 @@ Wireframe :
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ ● CONNECTÉ <IP-ROVER-LOCAL> · tailnet · RTT 23 ms · canal TCP 4242          │
+│ ● CONNECTÉ 10.194.178.52 · tailnet · RTT 23 ms · canal TCP 4242          │
 │ ┌──────────┐ ┌──────────────────────────────────────┐ ┌───────────────┐  │
 │ │ JAUGES   │ │                                      │ │ MINI-CARTE    │  │
 │ │ ◉ Bat    │ │        FLUX VIDÉO FPV (MJPEG)       │ │  ┌─────────┐  │  │
@@ -284,7 +284,7 @@ Widgets : graphiques temps réel scrollants (vitesse 4 roues, vx/vy/w consigne, 
 
 ### 3.6 PC-0 — CONNEXION & PREFLIGHT
 
-Profils de connexion (local `<IP-ROVER-LOCAL>`, tailnet `100.x`, relais VPS frp) éditables + test « Tester le lien » (`relay_check` : auth + RTT + gigue + verdict) · champ token (masqué, env `ROVER_TOKEN` possible) · découverte mDNS `astra-rover.local` · **preflight automatique** avant conduite : batterie > 6,8 V, lockout=0, vidéo OK, ultrason OK, WiFi RSSI > -70, OTA slot OK (`diag`) → checklist verte ou bloque le départ avec les points rouges · QR code à scanner depuis le mobile pour appairer (IP + token) · historique des connexions.
+Profils de connexion (local `10.194.178.52`, tailnet `100.x`, relais VPS frp) éditables + test « Tester le lien » (`relay_check` : auth + RTT + gigue + verdict) · champ token (masqué, env `ROVER_TOKEN` possible) · découverte mDNS `astra-rover.local` · **preflight automatique** avant conduite : batterie > 6,8 V, lockout=0, vidéo OK, ultrason OK, WiFi RSSI > -70, OTA slot OK (`diag`) → checklist verte ou bloque le départ avec les points rouges · QR code à scanner depuis le mobile pour appairer (IP + token) · historique des connexions.
 
 ### 3.7 PC-6 — RÉGLAGES
 

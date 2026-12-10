@@ -1,4 +1,4 @@
-// tls_cert.h � GENERE par tools/gen_cert.py, ne pas editer a la main.
+// tls_cert.h — GENERE par tools/gen_cert.py, ne pas editer a la main.
 // Certificat auto-signe CN=astra-rover, ECDSA P-256, sha256WithECDSAEncryption,
 // valide 3650 jours, embarque en DER (mbedtls_x509_crt_parse / mbedtls_pk_parse_key
 // comprennent le DER sans PEM/base64 -> flash economisee).

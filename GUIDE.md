@@ -38,7 +38,7 @@ Rover Astra = **Raspberry Pi Pico W** + driver moteurs **Yahboom Quad-MD** (STM3
 
 Pilotagemulti-canal : **TCP 4242** (texte, auth token), **HTTP 8080** (webapp, `?token=`),
 **TLS 4243** (option build), **BLE NUS « AstraRover »**, **console USB CDC**.
-Chaîne de connexion actuelle : **PC (<PC>) → Tailscale → Téléphone Android (<TEL>, hotspot « RoverPC ») → Rover (<IP-ROVER-LOCAL>)**.
+Chaîne de connexion actuelle : **PC (victus-hugo) → Tailscale → Téléphone Android (a37-de-hugo, hotspot « RoverPC ») → Rover (10.194.178.52)**.
 
 Applications de contrôle : **app PC tkinter** (`app/rover_app.py`), **webapp GitHub Pages**
 (https://hugo-pineau.github.io/Astra-Rover/), **app Android « tête de robot »** (`android/`).
@@ -84,7 +84,7 @@ secrets (WiFi, token, clé Ed25519) — jamais de push, jamais de partage.
    = BOOTSEL à distance, puis flasher en USB via `reste/outils/flash_watcher3.ps1`.
 2. **OTA WiFi = signée uniquement** : `flashs <len> <sig_hex>` (Ed25519), `flash` brut →
    `err need_sign` tant que `ota_allow_unsigned=0`.
-3. **Token obligatoire** sur TCP/TLS/BLE/HTTP. Changer le défaut `ASTRA-SET-PROD-TOKEN-HERE` :
+3. **Token obligatoire** sur TCP/TLS/BLE/HTTP. Changer le défaut `ASTRA-CHANGE-ME-7f3d9a2c` :
    `auth <actuel>` → `settoken <nouveau>` → `conf save`. Lockout anti-bruteforce : 5 échecs → 60 s.
 4. **Batterie 2S LiPo** : 6,0 V = vide, < 6,4 V = danger de décharge profonde. Une batterie à
    4,0 V a déjà été constatée → **charger avant toute conduite**. `bat_crit_v` est actuellement
@@ -102,17 +102,17 @@ secrets (WiFi, token, clé Ed25519) — jamais de push, jamais de partage.
 | Élément | Valeur |
 |---|---|
 | Firmware | build 1415 (CORS webapp + `rssi`/`lockout` dans `/status.json`) — `diag ota_code=0` = boot normal |
-| WiFi | **RoverPC** (hotspot du PC/téléphone), mdp `***REMOVED***` — seule entrée de la liste WiFi |
-| IP rover | **<IP-ROVER-LOCAL>** (hotspot RoverPC 10.194.178.x) — aussi `astra-rover.local` (mDNS) |
-| IP téléphone (Tailscale) | **<IP-TAILSCALE>** (`<TEL>`) — hotspot RoverPC dessus |
-| IP PC (Tailscale) | **<IP-TAILSCALE>** (`<PC>`) — annonce la route <IP-ROVER-LOCAL>/24 |
+| WiFi | **RoverPC** (hotspot du PC/téléphone), mdp `rover1234` — seule entrée de la liste WiFi |
+| IP rover | **10.194.178.52** (hotspot RoverPC 10.194.178.x) — aussi `astra-rover.local` (mDNS) |
+| IP téléphone (Tailscale) | **100.75.57.23** (`a37-de-hugo`) — hotspot RoverPC dessus |
+| IP PC (Tailscale) | **100.88.201.6** (`victus-hugo`) — annonce la route 10.194.178.0/24 |
 | Ports | TCP **4242**, HTTP **8080**, TLS 4243 (build C only), BLE NUS, MJPEG tel **8081** |
-| Token | `ASTRA-SET-PROD-TOKEN-HERE` (défaut — à changer) |
+| Token | `ASTRA-CHANGE-ME-7f3d9a2c` (défaut — à changer) |
 | Conf flash actuelle | `bat_crit_v=0.00`, `tilt_threshold_g=5.00` (lockouts désactivés), `ota_allow_unsigned=0`, `powersave off`, wifi = RoverPC seul, CFG_VERSION=3 |
-| `status` typique | `uptime_s=… wifi=sta ssid=RoverPC ip=<IP-ROVER-LOCAL> rssi=-45 bat=… temp_c=… tilt=0 lockout=0 ota=none vbus=1 pm=off` |
+| `status` typique | `uptime_s=… wifi=sta ssid=RoverPC ip=10.194.178.52 rssi=-45 bat=… temp_c=… tilt=0 lockout=0 ota=none vbus=1 pm=off` |
 
 **Chaîne réseau** : PC →(Tailscale WireGuard)→ Téléphone →(hotspot RoverPC)→ Rover.
-`tailscale ping <IP-ROVER-LOCAL>` doit répondre depuis PC et téléphone. Le sens PC→téléphone
+`tailscale ping 10.194.178.52` doit répondre depuis PC et téléphone. Le sens PC→téléphone
 en entrée est filtré (pare-feu Android) : d'où la **vidéo en PUSH** téléphone→PC (§12).
 
 ---
@@ -284,7 +284,7 @@ L171 `core1_spin` en RAM (park pendant flash) · L179 boucle core1 100 Hz · L25
 **httpd_min.c** (patch CORS build 1415) : L72 `Access-Control-Allow-Origin: *` · L199 `/status.json`
 (avec rssi+lockout) · L211 403 sans token · L219 `/move` · L325/L402 `OPTIONS → 204`.
 
-**Autres** : `wifi.c` L17-24 tables SSID/pass (RoverPC/***REMOVED*** dans la copie privée) ·
+**Autres** : `wifi.c` L17-24 tables SSID/pass (RoverPC/rover1234 dans la copie privée) ·
 `ota.c` L260 `ota_verify_sig` (Ed25519, fonctions OTA en RAM 0x2000xxxx) · `alerts.c` L43-44
 seuils bat/tilt + lockout · `cfgstore.h` L31 `CFG_VERSION=3` · `sensors.c` (MPU-6050 + SRF05 +
 servo + anti-collision, inchangé) · `ble.c` NUS + auth, OTA refusée · `power.c` (powersave/sleep/vbus).
@@ -535,7 +535,7 @@ bouche selon état, boucle 16 ms.
 - L60 `charger(chemin=None)` — Charge rover_conn.json, retourne toujours une config complète avec les 3 profils garantis.
 - L81 `enregistrer(cfg, chemin=None)` — Écrit la config en JSON indenté (best effort).
 - L92 `_ip(chaine)` — Convertit une chaîne en adresse IP, ou None si invalide.
-- L99 `est_tailnet(host)` — Vrai si l'hôte est dans la plage CGNAT Tailscale <IP-TAILSCALE>/10.
+- L99 `est_tailnet(host)` — Vrai si l'hôte est dans la plage CGNAT Tailscale 100.64.0.0/10.
 - L105 `est_local(host)` — Vrai si localhost, `.local`, ou IP privée/loopback/lien-local.
 - L118 `deviner(host)` — Devine le profil (« tailnet » / « local » / « relais ») d'une adresse.
 - L127 `resoudre(cfg, nom=None)` — Retourne le couple (host, port) du profil demandé ou actif.
@@ -732,12 +732,3 @@ bouche selon état, boucle 16 ms.
 #### firmware_c/src/power.c (powersave opt-in + sleep logiciel)
 - L52 `ps_mode_str(m)` — mode → chaîne (« min »/« perf »/« off »).
 - L62 `ps_auto_engage(...)` / L74 `ps_select_mode(...)` — fonctions pures testables host : décision du PM auto (batterie, sans client, inactif ≥ 30 s, moteurs au repos) et choix du mode effectif.
-- L86 `static power_read_vbus_impl` / L94 `power_vbus` — lecture VBUS via GPIO du CYW43 (GP24 pris par le WiFi sur Pico W).
-- L98 `static ps_pm_value` / L107 `power_set_mode` / L114 `power_invalidate` / L116 `power_pm_mode` / L117 `power_auto_active` / L119 `power_pm_str` — application du PM CYW43 (ioctl SDIO, boucle principale uniquement) et accesseurs.
-- L129 `power_touch` / L130 `power_last_activity` — signalement d'activité pour le délai d'inactivité.
-- L132 `power_init` / L143 `power_poll` — init (VBUS + PM cfg) ; poll 1 Hz : relit VBUS, recalcule/réapplique le PM (répare un hard recover).
-- L169 `power_sleeping` / L170 `power_sleep_remaining` / L185 `int power_do_sleep(s)` — sleep logiciel bloquant : moteurs stop, core1 parké RAM, PM max, CPU 48 MHz, LED off, réveil timer/commande/client/BOOTSEL/VBUS, restauration complète.
-
-#### firmware_c/src/httpd_min.c (HTTP 8080 + CORS build 1415)
-- L52 `static tx_push` / L61 `tx_push_str` — empilement octets/chaîne dans le ring TX HTTP (troncature sécurisée).
-- L64 `static http_respond(...)` — construit une réponse HTTP complète (en-têtes CORS + body + Connection: close).

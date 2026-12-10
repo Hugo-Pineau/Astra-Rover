@@ -75,6 +75,22 @@ DIRS = {
 }
 
 
+def _est_reponse_de(stop_on, v):
+    """La ligne `v` est-elle la reponse attendue de la commande `stop_on` ?
+
+    Formes reelles du firmware : 'pong' pour ping, 'ok <mot>[ ...]' (ok status...,
+    ok move, ok stop), '<mot> ...' (speed 20, bat 6.7, odo ...) et 'err ...'.
+    L'ancien matching (v.startswith(stop_on)) ratait 'ok status up=...' et 'pong'
+    -> chaque poll attendait le timeout PLEIN -> secondes de latence apparente
+    sur le lien BLE (~60 ms reels).
+    """
+    if stop_on == 'ping':
+        return v == 'pong'
+    return (v.startswith(stop_on) or
+            v.startswith('ok ' + stop_on) or
+            v.startswith('err'))
+
+
 # ---------------------------------------------------------------- reseau
 class Rover:
     """Connexion TCP + thread lecteur + RECONNEXION AUTOMATIQUE.
@@ -272,8 +288,9 @@ class Rover:
           forcement la reponse directe a la commande qui vient d'etre envoyee
           -> retour immediat (avant, on attendait le timeout PLEIN).
         Ne vole pas les reponses des AUTRES envoyeurs : un 'pong' (ping
-        keepalive / ping_rtt) ou un echo 'ok ...' (move, speed...) recus en
-        attendant stop_on sont REMIS dans la file pour leur proprietaire.
+        keepalive, move...) ou un echo 'ok ...' recus en attendant stop_on
+        sont remis dans la file POUR LEUR PROPRIETAIRE — sauf si la ligne
+        est justement la reponse attendue.
         Les lignes 'tl ' restent absorbees (telemetry) et les evenements
         internes sont remis dans la file pour les autres consommateurs.
         """
@@ -287,13 +304,13 @@ class Rover:
                 continue
             if k == 'line':
                 if stop_on is not None and (v == 'pong' or v == 'ok' or v.startswith('ok ')):
-                    # reponse d'une AUTRE commande (ping keepalive, move...)
-                    if not (stop_on == 'ping' and v == 'pong'):
+                    # reponse eventuelle d'une AUTRE commande : remise en file,
+                    # SAUF si c'est la reponse attendue de stop_on.
+                    if not _est_reponse_de(stop_on, v):
                         self.q.put((k, v))     # on ne la vole pas
-                        time.sleep(0.02)
-                        continue
+                        continue                # (sans sleep : cf. ci-dessous)
                 out.append(v)
-                if stop_on is not None and (v.startswith(stop_on) or v.startswith('err')):
+                if stop_on is not None and _est_reponse_de(stop_on, v):
                     break                   # la reponse attendue (ou un err)
                 if stop_on is None and depart_vide and not v.startswith('tl '):
                     break                   # file vide au depart : ligne = reponse directe
@@ -301,7 +318,7 @@ class Rover:
                 break
             else:
                 self.q.put((k, v))
-                time.sleep(0.02)
+                time.sleep(0.02)   # evenements internes : evite le hot-loop get/put
         return out
 
     def send(self, c, quiet=False):
@@ -379,14 +396,125 @@ if 'vmax' in _CALIB:
 if 'wmax' in _CALIB:
     WMAX = float(_CALIB['wmax'])
 
+_SOI = b"\xff\xd8"; _EOI = b"\xff\xd9"
+
+
+def _jpeg_end(buf, k):
+    """Indice de fin (exclusif) du VRAI EOI du JPEG dont le SOI est en k, ou -1 si incomplet.
+
+    Walk des marqueurs JPEG (stuffing FF00 + RST D0-D7 geres dans le scan) : immune aux
+    FFD9 embarques avant le vrai EOI (miniature EXIF, tables DQT/DHT) qui tronquaient les
+    frames servies (affichage vert/violet)."""
+    n = len(buf); p = k + 2
+    while p + 1 < n:
+        if buf[p] != 0xFF:
+            p += 1
+            continue
+        m = buf[p + 1]
+        if m == 0xFF:
+            p += 1
+            continue
+        if m == 0x00 or m == 0x01 or 0xD0 <= m <= 0xD7:   # stuffing / TEM / RST
+            p += 2
+            continue
+        if m == 0xD8:                                     # SOI
+            p += 2
+            continue
+        if m == 0xD9:                                     # EOI
+            return p + 2
+        if p + 4 > n:
+            return -1
+        if m == 0xDA:                                     # SOS : header (longueur) puis scan entropique
+            p += 2 + ((buf[p + 2] << 8) | buf[p + 3])
+            while p + 1 < n:
+                if buf[p] == 0xFF:
+                    m2 = buf[p + 1]
+                    if m2 == 0x00 or 0xD0 <= m2 <= 0xD7:   # stuffing / RST dans le scan
+                        p += 2
+                        continue
+                    break                                 # vrai marker (EOI, SOS suivant, ...)
+                p += 1
+            continue
+        p += 2 + ((buf[p + 2] << 8) | buf[p + 3])         # segment avec longueur
+    return -1
+
+
+def _jpeg_ok(data):
+    """Une frame servable DOIT etre un JPEG complet : SOI (FFD8) ... vrai EOI (FFD9) en fin."""
+    if not data or len(data) < 4 or data[:2] != _SOI:
+        return False
+    return _jpeg_end(data, 0) == len(data)
+
+
+def _norm_boundary(ct):
+    """Content-Type 'multipart/...; boundary=frame' -> delimiteur reel b'--frame' (RFC 2046 :
+    sur le fil, chaque part est precedee de '--' + boundary). Sans ce prefixe, l'ancien code
+    matchait 'frame' n'importe ou (y compris DANS la payload JPEG) et servait des frames coupees."""
+    if "boundary=" not in ct:
+        return None
+    b = ct.split("boundary=")[-1].split(";")[0].strip().strip('"').encode()
+    if b and not b.startswith(b"--"):
+        b = b"--" + b
+    return b or None
+
+
+def _part_payload(part):
+    """Coupe une part multipart en (headers, payload) ; tronque au Content-Length si present."""
+    k = part.find(b"\r\n\r\n")
+    if k >= 0:
+        hdr, data = part[:k], part[k + 4:]
+    else:
+        k = part.find(b"\n\n")
+        if k < 0:
+            return b"", part
+        hdr, data = part[:k], part[k + 2:]
+    if data.endswith(b"\r\n"):
+        data = data[:-2]
+    elif data.endswith(b"\n"):
+        data = data[:-1]
+    for line in hdr.replace(b"\r\n", b"\n").split(b"\n"):
+        if line.lower().startswith(b"content-length:"):
+            try:
+                cl = int(line.split(b":", 1)[1].strip())
+                if 0 < cl <= len(data):
+                    data = data[:cl]
+            except Exception:
+                pass
+    return hdr, data
+
+
 class MjpegReader(threading.Thread):
-    """Lit un flux MJPEG (multipart/x-mixed-replace) et garde la derniere frame."""
+    """Lit un flux MJPEG (multipart/x-mixed-replace) et garde la derniere frame *complete*.
+
+    Correctif frames vertes/violettes : une frame n'est publiee que si c'est un JPEG entier
+    (SOI..vrai EOI, Content-Length respecte). Une part tronquee ou corrompue est IGNOREE :
+    on garde la frame precedente (fallback) — jamais de frame partielle servie au decodeur.
+    """
     def __init__(self, url, log):
         super().__init__(daemon=True)
         self.url = url; self.log = log
         self.stop_ev = threading.Event()
         self._frame = None; self._lock = threading.Lock()
         self.fps = 0.0; self.err = None; self.running = False
+        self.seq = 0; self.t_last = 0.0; self.dropped = 0
+
+    def _store(self, data):
+        """Stocke la frame UNIQUEMENT si JPEG complet ; sinon False (la precedente reste)."""
+        if not _jpeg_ok(data):
+            self.dropped += 1
+            return False
+        with self._lock:
+            self._frame = data
+            self.seq += 1
+            self.t_last = time.time()
+        return True
+
+    def _tick_fps(self, n, t0):
+        el = time.time() - t0
+        if el >= 1.0:
+            self.fps = n / el
+            return 0, time.time()
+        return n, t0
 
     def run(self):
         import http.client, urllib.parse
@@ -396,7 +524,7 @@ class MjpegReader(threading.Thread):
             conn.request("GET", u.path or "/video")
             r = conn.getresponse()
             ct = r.getheader("Content-Type") or ""
-            boundary = ct.split("boundary=")[-1].strip().strip('"').encode() if "boundary=" in ct else None
+            boundary = _norm_boundary(ct) or b"--frame"   # defaut = delimiteur du tel (MjpegServer.kt)
             self.running = True
             buf = b""
             n = 0; t0 = time.time()
@@ -405,29 +533,34 @@ class MjpegReader(threading.Thread):
                 if not chunk:
                     break
                 buf += chunk
-                if boundary:
-                    while True:
-                        i = buf.find(boundary)
-                        if i < 0:
-                            break
-                        j = buf.find(boundary, i + len(boundary))
-                        if j < 0:
-                            if len(buf) > 4000000:
-                                buf = buf[-2000000:]
-                            break
-                        part = buf[i + len(boundary):j]
-                        buf = buf[j:]
-                        k = part.find(b"\r\n\r\n")
-                        if k >= 0:
-                            data = part[k + 4:]
-                            if data.endswith(b"\r\n"):
-                                data = data[:-2]
-                            with self._lock:
-                                self._frame = data
-                            n += 1
-                            el = time.time() - t0
-                            if el >= 1.0:
-                                self.fps = n / el; n = 0; t0 = time.time()
+                while True:
+                    i = buf.find(boundary)
+                    if i < 0:
+                        # ne garde que la fin du buffer (une boundary coupe peut trainer)
+                        keep = len(boundary) - 1
+                        if len(buf) > keep:
+                            buf = buf[-keep:]
+                        break
+                    if i > 0:
+                        buf = buf[i:]           # elague le garbage avant la boundary
+                        i = 0
+                    j = buf.find(boundary, len(boundary))
+                    if j < 0:
+                        # part pas encore terminee : publier la JPEG des que SOI..vrai EOI complets
+                        k = buf.find(_SOI, len(boundary))
+                        e = _jpeg_end(buf, k) if k >= 0 else -1
+                        if e > 0:
+                            if self._store(buf[k:e]):
+                                n, t0 = self._tick_fps(n + 1, t0)
+                            buf = buf[e:]
+                        elif len(buf) > 4000000:
+                            buf = buf[-2000000:]
+                        break
+                    part = buf[len(boundary):j]
+                    buf = buf[j:]
+                    _hdr, data = _part_payload(part)
+                    if self._store(data):
+                        n, t0 = self._tick_fps(n + 1, t0)
         except Exception as e:
             self.err = str(e)
         finally:
@@ -440,6 +573,11 @@ class MjpegReader(threading.Thread):
         with self._lock:
             return self._frame
 
+    def stats(self):
+        with self._lock:
+            return {'seq': self.seq, 't_last': self.t_last, 'fps': self.fps,
+                    'dropped': self.dropped, 'running': self.running, 'err': self.err}
+
 class PushReader(threading.Thread):
     """Reçoit un flux MJPEG POUSSE par le telephone (connexion entrante sur port local)."""
     def __init__(self, port, log):
@@ -449,6 +587,26 @@ class PushReader(threading.Thread):
         self._frame = None; self._lock = threading.Lock()
         self.fps = 0.0; self.err = None; self.running = False
         self.seq = 0; self.t_last = 0.0   # n° de frame + horodatage (détection flux périmé)
+        self.dropped = 0                  # parts invalides ignorées (jamais servies)
+
+    def _store(self, data):
+        """Stocke la frame UNIQUEMENT si JPEG complet (SOI..vrai EOI) ; sinon False
+        -> on garde la frame précédente (fallback), jamais de frame partielle servie."""
+        if not _jpeg_ok(data):
+            self.dropped += 1
+            return False
+        with self._lock:
+            self._frame = data
+            self.seq += 1
+            self.t_last = time.time()
+        return True
+
+    def _tick_fps(self, n, t0):
+        el = time.time() - t0
+        if el >= 1.0:
+            self.fps = n / el
+            return 0, time.time()
+        return n, t0
 
     def run(self):
         import socket as _s
@@ -470,6 +628,7 @@ class PushReader(threading.Thread):
                     pass
                 conn.settimeout(5.0)
                 buf = b""
+                boundary = b"--frame"   # delimiteur par defaut (MjpegServer.kt BOUNDARY="frame" -> "--frame")
                 n = 0; t0 = time.time()
                 try:
                     while not self.stop_ev.is_set():
@@ -480,45 +639,51 @@ class PushReader(threading.Thread):
                         if not chunk:
                             break
                         buf += chunk
+                        # si le flux commence par un en-tete HTTP, lire la boundary declaree
+                        if buf.startswith(b"HTTP"):
+                            hend = buf.find(b"\r\n\r\n")
+                            if hend >= 0:
+                                head = buf[:hend].decode("latin-1", "replace")
+                                for line in head.split("\r\n"):
+                                    if line.lower().startswith("content-type:"):
+                                        nb = _norm_boundary(line)
+                                        if nb:
+                                            boundary = nb
+                                buf = buf[hend + 4:]
+                            else:
+                                if len(buf) > 65536:
+                                    buf = b""
+                                continue
+                        bl = len(boundary)
                         while True:
-                            i = buf.find(b"--frame")
+                            i = buf.find(boundary)
                             if i < 0:
+                                # elague le garbage avant une boundary eventuellement coupee en fin de buffer
+                                keep = bl - 1
+                                if len(buf) > keep:
+                                    buf = buf[-keep:]
                                 break
-                            j = buf.find(b"--frame", i + 7)
+                            if i > 0:
+                                buf = buf[i:]
+                                i = 0
+                            j = buf.find(boundary, bl)
                             if j < 0:
-                                # pas de boundary suivante : extraire quand même la JPEG complète (SOI..EOI) si présente
+                                # pas de boundary suivante : extraire la JPEG des que SOI..vrai EOI complets
                                 # -> la frame est dispo immédiatement, sans attendre la frame suivante
-                                k = buf.find(b"\xff\xd8", i)
-                                e = buf.find(b"\xff\xd9", k + 2) if k >= 0 else -1
-                                if k >= 0 and e > 0:
-                                    data = buf[k:e + 2]
-                                    buf = buf[e + 2:]
-                                    with self._lock:
-                                        self._frame = data
-                                        self.seq += 1
-                                        self.t_last = time.time()
-                                    n += 1
-                                    el = time.time() - t0
-                                    if el >= 1.0:
-                                        self.fps = n / el; n = 0; t0 = time.time()
+                                k = buf.find(_SOI, bl)
+                                e = _jpeg_end(buf, k) if k >= 0 else -1
+                                if e > 0:
+                                    if self._store(buf[k:e]):
+                                        n, t0 = self._tick_fps(n + 1, t0)
+                                    buf = buf[e:]
                                     continue
                                 if len(buf) > 4000000:
                                     buf = buf[-2000000:]
                                 break
-                            part = buf[i + 7:j]; buf = buf[j:]
-                            k = part.find(b"\r\n\r\n")
-                            if k >= 0:
-                                data = part[k + 4:]
-                                if data.endswith(b"\r\n"):
-                                    data = data[:-2]
-                                with self._lock:
-                                    self._frame = data
-                                    self.seq += 1
-                                    self.t_last = time.time()
-                                n += 1
-                                el = time.time() - t0
-                                if el >= 1.0:
-                                    self.fps = n / el; n = 0; t0 = time.time()
+                            part = buf[bl:j]; buf = buf[j:]
+                            _hdr, data = _part_payload(part)
+                            if self._store(data):
+                                n, t0 = self._tick_fps(n + 1, t0)
                 finally:
                     conn.close()
             srv.close()
@@ -540,7 +705,7 @@ class PushReader(threading.Thread):
     def stats(self):
         with self._lock:
             return {'seq': self.seq, 't_last': self.t_last, 'fps': self.fps,
-                    'running': self.running, 'err': self.err}
+                    'dropped': self.dropped, 'running': self.running, 'err': self.err}
 
 DRIFT_DPS = float(_CALIB.get('drift_dps', 0.0))
 DRIFT_DPS_BACK = float(_CALIB.get('drift_dps_back', -DRIFT_DPS))
@@ -1289,6 +1454,7 @@ class App:
                 self.pad.set_active(k, True)
             vx, vy, w = self.compute_move()
             self.send_move(vx, vy, w)
+            self._repeat_arm()           # maintien : re-emet le move (dead-man 500 ms)
         elif k == ' ':
             if getattr(self, '_space_down', False):
                 return                  # anti-rebond de la barre espace ( repetition ~31/s )
@@ -1296,6 +1462,27 @@ class App:
             if hasattr(self, 'pad'):
                 self.pad.set_active('space', True)
             self.full_stop()
+
+    # ---- maintien d'une touche directionnelle : RE-EMISSION du move -------
+    # Le firmware applique un dead-man 500 ms : sans nouvel ordre de mouvement
+    # pendant 500 ms, les moteurs s'arretent. Un SEUL move par appui (anti-rebond)
+    # laissait donc le rover s'arreter toutes les 500 ms en conduite tenue.
+    # Tant qu'une touche reste enfoncee, on re-emet la consigne toutes les
+    # REPEAT_MOVE_MS (< deadman/2 = 250 ms) : conduite continue + rafraichit
+    # dernier_move. Des que self.pressed se vide, la boucle s'eteint seule.
+    REPEAT_MOVE_MS = 200
+
+    def _repeat_arm(self):
+        if getattr(self, '_repeat_id', None):
+            return
+        self._repeat_id = self.root.after(self.REPEAT_MOVE_MS, self._repeat_move)
+
+    def _repeat_move(self):
+        self._repeat_id = None
+        if self.pressed:
+            vx, vy, w = self.compute_move()
+            self.send_move(vx, vy, w)
+            self._repeat_arm()
 
     def key_up(self, k):
         k = ' ' if k == 'space' else k.lower()

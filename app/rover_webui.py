@@ -64,6 +64,14 @@ class Bridge:
         # rebranche pas (sinon il bataillerait avec l'utilisateur). Retombe a
         # False des qu'une connexion est demandee (auto ou /api/connect).
         self._manual_disc = False
+        # anti-vol de reponses : pose par cmd() le temps de lire SA reponse
+        # (le _pump s'abstient de drainer le flux pendant ce fenetre)
+        self._cmd_busy = False
+        # poignee de mains cmd()/_pump : le _pump signale ici qu'il est au
+        # point sur (hors drain). cmd() attend cet event au lieu d'un sleep
+        # fixe de 0.16 s -> synchro typique 0-50 ms au lieu de 160 ms par cmd.
+        self._pump_safe = threading.Event()
+        self._pump_safe.set()
 
     def log(self, m):
         self._log.append(str(m))
@@ -153,11 +161,22 @@ class Bridge:
             return ''
         mot = cmd.split(' ', 1)[0].strip() or 'ok'
         with self._cmd_lock:
-            r.send(cmd, quiet=True)
+            # ANTI-VOL : le _pump tourne en boucle et son lines(0.15) prend la
+            # 1re ligne non-'tl ' (reponse directe) -> il VOLAIT le 'pong' /
+            # 'ok status' de ce cmd() avant qu'il ne le voie. On pose le drapeau
+            # _cmd_busy puis on attend que le _pump atteigne son POINT SUR
+            # (event _pump_safe, pose a chaque tour de boucle hors drain) :
+            # synchro typique 0-50 ms au lieu du sleep fixe de 0.16 s.
+            self._cmd_busy = True
+            self._pump_safe.wait(0.2)
             try:
-                brut = r.lines(float(timeout), stop_on=mot)
-            except Exception as e:
-                return 'err ' + str(e)
+                r.send(cmd, quiet=True)
+                try:
+                    brut = r.lines(float(timeout), stop_on=mot)
+                except Exception as e:
+                    return 'err ' + str(e)
+            finally:
+                self._cmd_busy = False
         out = []
         for l in brut:
             if l.startswith('tl '):
@@ -255,22 +274,9 @@ class Bridge:
         if r is None or not getattr(r, 'alive', False):
             return -1
         t0 = time.time()
-        try:
-            r.send('ping', quiet=True)
-        except Exception:
-            return -1
-        end = t0 + 2.0
-        while time.time() < end:
-            try:
-                k, v = r.q.get(timeout=0.1)
-            except queue.Empty:
-                continue
-            if k == 'line' and str(v).strip() == 'pong':
-                return int((time.time() - t0) * 1000)
-            try:
-                r.q.put((k, v))  # remet dans la file (le pump/les autres consommateurs)
-            except Exception:
-                pass
+        out = self.cmd('ping', 1.0)
+        if str(out).strip() == 'pong':
+            return int((time.time() - t0) * 1000)
         return -1
 
     def start_video(self, port=9090):
@@ -312,6 +318,14 @@ class Bridge:
         """
         while True:
             try:
+                # point sur : signale a cmd() qu'aucun drain n'est en cours.
+                # (l'event est remis a chaque tour ; cmd() l'attend apres avoir
+                # pose _cmd_busy, au lieu de dormir 0.16 s fixe)
+                self._pump_safe.set()
+                if getattr(self, '_cmd_busy', False):
+                    time.sleep(0.02)      # un cmd() attend SA reponse : on ne draine pas
+                    continue
+                self._pump_safe.clear()  # on entre dans le drain : cmd() attend la fin
                 with self._lock:
                     r = self.r
                 if r is None or not getattr(r, 'alive', False):
@@ -329,10 +343,24 @@ class Bridge:
                             except Exception:
                                 pass
                     else:
-                        try:
-                            r.q.put(('line', l))
-                        except Exception:
-                            pass
+                        # 'ok move', 'pong', 'ok status'... : réponses orphelines
+                        # (fire-and-forget du pilotage web). AVANT on les REMETTAIT
+                        # en file à chaque tour -> la file grossissait à l'infini et
+                        # chaque cmd()/drain devait la retraverser (0.02 s/ligne)
+                        # -> latence qui se dégrade jusqu'à plusieurs secondes.
+                        # On les CONSOMME : la file reste vide, cmd() reste rapide.
+                        # Les acquittements haute fréquence ('ok move' à 10 Hz en
+                        # conduite...) ne sont pas poussés en SSE (spam console).
+                        if not l.startswith(('ok move', 'ok mot', 'ok stop', 'pong')):
+                            with self._sse_cond:
+                                self._sse_lines.append(l)
+                                self._sse_cond.notify_all()
+                        w = self.window
+                        if w is not None:
+                            try:
+                                w.evaluate_js('if(window.astra)astra.onLine(%s);' % json.dumps(l))
+                            except Exception:
+                                pass
             except Exception:
                 time.sleep(0.4)
 
@@ -864,7 +892,7 @@ BRIDGE_JS = r"""
     vx = Math.max(-100, Math.min(100, vx)); vy = Math.max(-100, Math.min(100, vy)); w = Math.max(-100, Math.min(100, w));
     if (active && astra.live){ astra.send('move ' + vx + ' ' + vy + ' ' + w); wasMoving = true; }
     else if (wasMoving){ stopRush(3); wasMoving = false; }
-  }, 50);
+  }, 100);
   // ---- slider vitesse ----
   var sp = document.getElementById('speed');
   if (sp) sp.addEventListener('input', function(){ astra.send('speed ' + sp.value); });
@@ -1298,8 +1326,9 @@ BRIDGE_JS = r"""
       if (bc) bc.textContent = alive ? '⏻ Déconnecter' : '🔌 Connecter';
     }).catch(function(){ astra.live = false; });
   }, 1000);
-  // ---- RTT réel ping/pong (1 Hz) ----
+  // ---- RTT réel ping/pong (1 Hz, suspendu en conduite : budget cmd au pilotage) ----
   setInterval(function(){
+    if (driveActive()) return;
     api.ping().then(function(ms){
       var h = document.getElementById('h-rtt');
       if (h) h.textContent = (ms >= 0 ? ms : '--');

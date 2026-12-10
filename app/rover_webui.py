@@ -60,6 +60,10 @@ class Bridge:
         # cache Tailscale : un thread dédié rafraîchit toutes les 5 s, /api/tailscale répond instantanément
         self._ts_lock = threading.Lock()
         self._ts_cache = json.dumps({'ok': False, 'erreur': 'init'}, ensure_ascii=False)
+        # watchdog : True apres un /api/disconnect VOLONTAIRE -> le keepalive ne
+        # rebranche pas (sinon il bataillerait avec l'utilisateur). Retombe a
+        # False des qu'une connexion est demandee (auto ou /api/connect).
+        self._manual_disc = False
 
     def log(self, m):
         self._log.append(str(m))
@@ -90,6 +94,7 @@ class Bridge:
         return ''
 
     def connect(self, host, port=PORT, token=None):
+        self._manual_disc = False   # une demande de connexion annule un /api/disconnect
         with self._lock:
             self._close_locked()
             try:
@@ -109,6 +114,7 @@ class Bridge:
             return {'ok': ok, 'host': str(host), 'port': int(port or PORT)}
 
     def disconnect(self):
+        self._manual_disc = True    # le keepalive ne doit pas rebrancher tout seul
         with self._lock:
             self._close_locked()
         return True
@@ -331,6 +337,20 @@ class Bridge:
                 time.sleep(0.4)
 
 
+def _profil_actif():
+    """(host, port) du profil ACTIF de rover_conn.json — 'ble' par defaut
+    (pont 127.0.0.1:14243). Retourne ('', 0) si rien d'exploitable."""
+    cfg = rover_conn.charger()
+    nom = cfg.get('actif') or ''
+    host, port = rover_conn.resoudre(cfg, nom)
+    if not host:
+        return '', 0
+    try:
+        return str(host), int(port or PORT)
+    except (TypeError, ValueError):
+        return str(host), PORT
+
+
 def _auto_connect(bridge, delai=1.0):
     try:
         time.sleep(delai)
@@ -338,9 +358,7 @@ def _auto_connect(bridge, delai=1.0):
         # 127.0.0.1:14243). L'ancienne version prenait le PREMIER profil non vide
         # ('local' = hotspot WiFi du telephone, mort en mode 100% BLE) et le port
         # par defaut 4242 : la connexion auto echouait systematiquement.
-        cfg = rover_conn.charger()
-        nom = cfg.get('actif') or ''
-        host, port = rover_conn.resoudre(cfg, nom)
+        host, port = _profil_actif()
         if not host:
             host = bridge.default_host()
             port = PORT
@@ -359,6 +377,30 @@ def _auto_connect(bridge, delai=1.0):
     except Exception:
         print('[rover_webui] auto_connect a planté :')
         traceback.print_exc()
+
+
+def _keepalive_loop(bridge, periode=5.0):
+    """Watchdog de reconnexion FORCEE : tant que l'utilisateur n'a pas demande
+    /api/disconnect, verifie le lien toutes les `periode` secondes et rebranche
+    au profil actif s'il est tombe (chute BLE, relais redemarre, rover
+    reinitialise...). Le pont complet se retablit seul, sans intervention."""
+    while True:
+        try:
+            time.sleep(periode)
+            if bridge._manual_disc:
+                continue
+            with bridge._lock:
+                r = bridge.r
+            if r is not None and getattr(r, 'alive', False):
+                continue
+            host, port = _profil_actif()
+            if not host:
+                continue
+            res = bridge.connect(host, port, None)
+            if res.get('ok'):
+                print('[rover_webui] keepalive -> reconnexion %s:%s OK' % (host, port))
+        except Exception:
+            time.sleep(periode)
 
 
 # ================================================================ sanitisation du HTML servi
@@ -1323,6 +1365,7 @@ def lancer_webui(html_path=None, debug=False, port=None, mode='auto'):
     bridge = Bridge()
     threading.Thread(target=_auto_connect, args=(bridge,), daemon=True).start()
     threading.Thread(target=bridge._pump, daemon=True).start()
+    threading.Thread(target=_keepalive_loop, args=(bridge,), daemon=True).start()
     threading.Thread(target=bridge._tailscale_refresh_loop, daemon=True).start()   # cache tailscale, /api/tailscale non bloquant
 
     if mode == 'webview' or (mode == 'auto' and '--webview' in sys.argv):

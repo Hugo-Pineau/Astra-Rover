@@ -1,6 +1,6 @@
 {
   "actif": "tailnet",
-  "_note": "tailnet = IP Tailscale du TELEPHONE (100.x, passerelle vers le rover:4242, voir GUIDE.md Â§8 : 100.75.57.23). local = IP directe du rover sur le hotspot RoverPC (10.194.178.52). relais = IP publique du VPS frps (a renseigner).",
+  "_note": "tailnet = IP Tailscale du TELEPHONE (100.x, passerelle vers le rover:4242, voir GUIDE.md §8 : 100.75.57.23). local = IP directe du rover sur le hotspot RoverPC (10.194.178.52). relais = IP publique du VPS frps (a renseigner).",
   "profils": {
     "local": {
       "host": "10.194.178.52",

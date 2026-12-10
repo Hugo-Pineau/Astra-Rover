@@ -1,6 +1,0 @@
-// GATT database BLE du rover : GAP (nom "AstraRover") + Nordic UART Service (NUS).
-// Genere en ble_nus.h par compile_gatt.py au build (voir CMakeLists.txt).
-PRIMARY_SERVICE, GAP_SERVICE
-CHARACTERISTIC, GAP_DEVICE_NAME, READ, "AstraRover"
-
-#import <nordic_spp_service.gatt>

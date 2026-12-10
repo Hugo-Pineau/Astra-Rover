@@ -1,12 +1,12 @@
 
 
 #!/usr/bin/env python3
-# rover_app.py Ã¢â‚¬â€ APPLICATION UNIQUE du rover (Pico W, TCP 4242).
+# rover_app.py — APPLICATION UNIQUE du rover (Pico W, TCP 4242).
 # Pages :
 #   Conduite : ZQSD + A/E hold-to-move (clavier ou pave), vitesse 15..40 %, pivots, STOP
 #   Moteurs  : test individuel M1..M4 (mot m1..m4), impulsion duree reglee, presets
 #   Capteurs : imu, bat, diag, pinscan, i2csc, odo/go/turn
-#   VidÃƒÂ©o    : flux MJPEG du telephone (pull :8081 ou push :9090)
+#   Vidéo    : flux MJPEG du telephone (pull :8081 ou push :9090)
 #   Console  : envoi libre de commandes + historique + log colore du trafic
 # Usage : py -3.12 C:\temp\rover_app.py [IP]
 import json
@@ -23,7 +23,7 @@ from itertools import count as _itercount
 import tkinter as tk
 from tkinter import ttk
 
-# UI moderne (theme sombre + widgets custom) Ã¢â‚¬â€ fallback sur le look ttk de base si absent
+# UI moderne (theme sombre + widgets custom) — fallback sur le look ttk de base si absent
 try:
     import rover_ui_theme as THEME
     import rover_widgets as WDG
@@ -59,9 +59,9 @@ if len(sys.argv) > 1:
 elif os.environ.get('ROVER_HOST'):
     IP = os.environ['ROVER_HOST']       # set ROVER_HOST=<ip VPS ou tailnet>
 elif CONN:
-    IP = CONN.resoudre(CFG)[0] or '10.194.178.52'
+    IP = CONN.resoudre(CFG)[0] or '<IP-ROVER-LOCAL>'
 else:
-    IP = '10.194.178.52'
+    IP = '<IP-ROVER-LOCAL>'
 
 # move vx vy w : vx=avant, vy>0 = DROITE physique (firmware inverse vy), w=rotation.
 # Touches type jeu video (hold-to-move). Convention carte : x=avant, y=GAUCHE (donc droite = -y).
@@ -88,12 +88,12 @@ class Rover:
     La derniere consigne de MOUVEMENT n'est JAMAIS rejouee (securite) :
     a la reconnexion les commandes de l'ancien lien sont jetees, seul 'stop'
     survit (un stop est toujours sur).
-    Emission : send() ne touche PAS au socket Ã¢â‚¬â€ il depose dans une file a
+    Emission : send() ne touche PAS au socket — il depose dans une file a
     priorite (prio 0 = 'stop', prio 1 = le reste) drainee par un thread
     ecrivain unique. Le 'stop' saute devant la file de 'move', et un sendall
     lent ne bloque ni l'UI ni le clavier.
     Timeouts separes : 5 s pour l'ecriture (sendall), select 50 ms pour la
-    lecture Ã¢â‚¬â€ un sendall lent ne declare PLUS le lien mort (avant,
+    lecture — un sendall lent ne declare PLUS le lien mort (avant,
     settimeout(0.05) sur tout le socket tuait la connexion).
     Un 'ping' part toutes les PING_EVERY_S secondes : il entretient la
     translation NAT du relais et evite le drop "client inactif 60 s".
@@ -204,7 +204,7 @@ class Rover:
                 continue
             # Lecture : select 50 ms puis recv (le recv ne bloque pas, la
             # socket est deja lisible). Le settimeout(5 s) ne sert qu'a
-            # l'ecriture Ã¢â‚¬â€ il ne peut plus tuer le lien ici.
+            # l'ecriture — il ne peut plus tuer le lien ici.
             try:
                 r, _, _ = select.select([s], [], [], self.RECV_POLL_S)
             except (OSError, ValueError) as e:
@@ -357,7 +357,7 @@ class Rover:
 # ---------------------------------------------------------------- carte PC
 # Toute l'integration de position est faite ICI (PC) a partir des donnees
 # brutes envoyees par le rover : lignes "tl <t_us> c0 c1 c2 c3 ax ay az gx gy gz"
-# (c* = consignes moteurs envoyees, imu en LSB brut Ã‚Â±8g -> 4096 LSB/g).
+# (c* = consignes moteurs envoyees, imu en LSB brut ±8g -> 4096 LSB/g).
 MOT_MAX = 3600.0
 VMAX = 1.45   # m/s a PWM plein (mesure live 28/11 : move 20 @ speed 20 -> ~0.058 m/s a 4 %)
 WMAX = 6.9    # rad/s a PWM plein (mesure live 28/11 : w=100 @ speed 30 -> gz ~ -118 dps a 30 %)
@@ -441,14 +441,14 @@ class MjpegReader(threading.Thread):
             return self._frame
 
 class PushReader(threading.Thread):
-    """ReÃƒÂ§oit un flux MJPEG POUSSE par le telephone (connexion entrante sur port local)."""
+    """Reçoit un flux MJPEG POUSSE par le telephone (connexion entrante sur port local)."""
     def __init__(self, port, log):
         super().__init__(daemon=True)
         self.port = port; self.log = log
         self.stop_ev = threading.Event()
         self._frame = None; self._lock = threading.Lock()
         self.fps = 0.0; self.err = None; self.running = False
-        self.seq = 0; self.t_last = 0.0   # nÃ‚Â° de frame + horodatage (dÃƒÂ©tection flux pÃƒÂ©rimÃƒÂ©)
+        self.seq = 0; self.t_last = 0.0   # n° de frame + horodatage (détection flux périmé)
 
     def run(self):
         import socket as _s
@@ -457,13 +457,13 @@ class PushReader(threading.Thread):
             srv = _s.socket(); srv.setsockopt(_s.SOL_SOCKET, _s.SO_REUSEADDR, 1)
             srv.bind(("0.0.0.0", self.port)); srv.listen(1); srv.settimeout(1.0)
             self.running = True
-            self.log("push: ÃƒÂ©coute sur port %d (attente du tÃƒÂ©lÃƒÂ©phoneÃ¢â‚¬Â¦)" % self.port)
+            self.log("push: écoute sur port %d (attente du téléphone…)" % self.port)
             while not self.stop_ev.is_set():
                 try:
                     conn, addr = srv.accept()
                 except _s.timeout:
                     continue
-                self.log("push: connexion reÃƒÂ§ue de %s" % (addr,))
+                self.log("push: connexion reçue de %s" % (addr,))
                 try:
                     conn.setsockopt(_s.IPPROTO_TCP, _s.TCP_NODELAY, 1)   # anti-stall Nagle (40-200 ms) sur le flux push
                 except Exception:
@@ -486,8 +486,8 @@ class PushReader(threading.Thread):
                                 break
                             j = buf.find(b"--frame", i + 7)
                             if j < 0:
-                                # pas de boundary suivante : extraire quand mÃƒÂªme la JPEG complÃƒÂ¨te (SOI..EOI) si prÃƒÂ©sente
-                                # -> la frame est dispo immÃƒÂ©diatement, sans attendre la frame suivante
+                                # pas de boundary suivante : extraire quand même la JPEG complète (SOI..EOI) si présente
+                                # -> la frame est dispo immédiatement, sans attendre la frame suivante
                                 k = buf.find(b"\xff\xd8", i)
                                 e = buf.find(b"\xff\xd9", k + 2) if k >= 0 else -1
                                 if k >= 0 and e > 0:
@@ -740,7 +740,7 @@ class Mapper:
 class App:
     def __init__(self, root):
         self.root = root
-        root.title('Rover Astra Ã¢â‚¬â€ Tableau de bord')
+        root.title('Rover Astra — Tableau de bord')
         root.geometry('1260x820+40+40')
         root.minsize(1060, 700)
         if HAS_UI:
@@ -855,7 +855,7 @@ class App:
                 self.btn_connect = WDG.RoundButton(self.top.right, text='Connecter', kind='accent',
                                                    command=self.connect)
                 self.btn_connect.pack(side='left', padx=3, pady=11)
-                self.btn_disconnect = WDG.RoundButton(self.top.right, text='DÃƒÂ©connecter', kind='ghost',
+                self.btn_disconnect = WDG.RoundButton(self.top.right, text='Déconnecter', kind='ghost',
                                                       command=self.disconnect)
                 self.btn_disconnect.pack(side='left', padx=3, pady=11)
 
@@ -863,13 +863,13 @@ class App:
                 self.bat_gauge = WDG.BatteryGauge(self.top.right, width=136, height=34, colors=C)
                 self.bat_gauge.pack(side='left', padx=4, pady=10)
 
-                self.btn_stop = WDG.RoundButton(self.top.right, text='Ã¢â€“Â  STOP', kind='danger',
+                self.btn_stop = WDG.RoundButton(self.top.right, text='■ STOP', kind='danger',
                                                 command=self.full_stop, font=('Segoe UI', 10, 'bold'))
                 self.btn_stop.pack(side='left', padx=(10, 0), pady=10)
             else:
                 ttk.Button(self.top.right, text='Connecter', command=self.connect).pack(side='left', padx=4)
                 ttk.Button(self.top.right, text='Deconnecter', command=self.disconnect).pack(side='left', padx=4)
-                ttk.Button(self.top.right, text='Ã¢â€“Â  STOP', command=self.full_stop).pack(side='left', padx=10)
+                ttk.Button(self.top.right, text='■ STOP', command=self.full_stop).pack(side='left', padx=10)
                 self.bat_gauge = None
                 self.conn_led = None
 
@@ -879,11 +879,11 @@ class App:
             self.sidebar = LAY.Sidebar(
                 body,
                 items=[
-                    ('Ã°Å¸Å½Â®', 'Conduite', 'drive'),
-                    ('Ã¢Å¡â„¢', 'Moteurs', 'mot'),
-                    ('Ã°Å¸â€œÂ¡', 'Capteurs', 'sens'),
-                   ('Ã°Å¸â€œÂ·', 'VidÃƒÂ©o', 'video'),
-                    ('Ã¢Å’Â¨', 'Console', 'cli'),
+                    ('🎮', 'Conduite', 'drive'),
+                    ('⚙', 'Moteurs', 'mot'),
+                    ('📡', 'Capteurs', 'sens'),
+                   ('📷', 'Vidéo', 'video'),
+                    ('⌨', 'Console', 'cli'),
                 ],
                 on_select=self.show_page,
                 colors=C,
@@ -911,12 +911,12 @@ class App:
             # --- barre de statut en bas
             self.status = LAY.StatusBar(root, colors=C, height=30)
             self.status.pack(fill='x', side='bottom')
-            self.conn_lbl = self.status.add_item('dÃƒÂ©connectÃƒÂ©')
+            self.conn_lbl = self.status.add_item('déconnecté')
             self._set_status(self.conn_lbl, 'err')
-            self.bat_lbl = self.status.add_item('bat: Ã¢â‚¬â€')
-            self.st_pose = self.status.add_item('pose: Ã¢â‚¬â€')
-            self.st_cap = self.status.add_item('cap: Ã¢â‚¬â€')
-            self.st_diag = self.status.add_item('trames: Ã¢â‚¬â€')
+            self.bat_lbl = self.status.add_item('bat: —')
+            self.st_pose = self.status.add_item('pose: —')
+            self.st_cap = self.status.add_item('cap: —')
+            self.st_diag = self.status.add_item('trames: —')
             if HAS_UI:
                 self.rssi_gauge = WDG.RssiGauge(self.status, colors=C)
                 self.rssi_gauge.pack(side='right', padx=12)
@@ -933,12 +933,12 @@ class App:
         self.tab_mot = ttk.Frame(self.nb)
         self.tab_sens = ttk.Frame(self.nb)
         self.tab_cli = ttk.Frame(self.nb)
-        self.nb.add(self.tab_drive, text='  Ã°Å¸Å½Â® Conduite  ')
-        self.nb.add(self.tab_mot, text='  Ã¢Å¡â„¢ Moteurs  ')
-        self.nb.add(self.tab_sens, text='  Ã°Å¸â€œÂ¡ Capteurs  ')
+        self.nb.add(self.tab_drive, text='  🎮 Conduite  ')
+        self.nb.add(self.tab_mot, text='  ⚙ Moteurs  ')
+        self.nb.add(self.tab_sens, text='  📡 Capteurs  ')
         self.tab_video = ttk.Frame(self.nb)
-        self.nb.add(self.tab_video, text='  Ã°Å¸â€œÂ· VidÃƒÂ©o  ')
-        self.nb.add(self.tab_cli, text='  Ã¢Å’Â¨ Console  ')
+        self.nb.add(self.tab_video, text='  📷 Vidéo  ')
+        self.nb.add(self.tab_cli, text='  ⌨ Console  ')
         self.nb.select(self.tab_drive)
 
     def _build_statusbar(self, root):
@@ -955,10 +955,10 @@ class App:
         self.profile_cb.pack(side='left', padx=2)
         self.profile_cb.bind('<<ComboboxSelected>>', self._on_profile_selected)
         if HAS_UI:
-            self.btn_connect = WDG.RoundButton(bar, text='Ã¢â€”Â Connecter', kind='accent',
+            self.btn_connect = WDG.RoundButton(bar, text='● Connecter', kind='accent',
                                                command=self.connect)
             self.btn_connect.pack(side='left', padx=4)
-            self.btn_disconnect = WDG.RoundButton(bar, text='Ã¢â€”â€¹ DÃƒÂ©connecter', kind='ghost',
+            self.btn_disconnect = WDG.RoundButton(bar, text='○ Déconnecter', kind='ghost',
                                                   command=self.disconnect)
             self.btn_disconnect.pack(side='left', padx=4)
         else:
@@ -979,13 +979,13 @@ class App:
         if HAS_UI:
             self.pose_card = WDG.StatCard(bar, 'POSE (m)')
             self.pose_card.pack(side='left', padx=6)
-            self.pose_card.set('Ã¢â‚¬â€')
+            self.pose_card.set('—')
             self.cap_card = WDG.StatCard(bar, 'CAP')
             self.cap_card.pack(side='left', padx=6)
-            self.cap_card.set('Ã¢â‚¬â€')
+            self.cap_card.set('—')
             self.diag_card = WDG.StatCard(bar, 'TRAMES / REJETS')
             self.diag_card.pack(side='left', padx=6)
-            self.diag_card.set('Ã¢â‚¬â€')
+            self.diag_card.set('—')
         else:
             self.pose_card = self.cap_card = self.diag_card = None
             self.bat_gauge = None
@@ -1080,7 +1080,7 @@ class App:
     def _connect_failed(self, host, e):
         self._connecting = False
         self.log('ERREUR connexion %s: %s' % (host, e))
-        self.conn_lbl.configure(text='dÃƒÂ©connectÃƒÂ©')
+        self.conn_lbl.configure(text='déconnecté')
         self._set_status(self.conn_lbl, 'err')
         self._set_led('off')
 
@@ -1092,9 +1092,9 @@ class App:
         self.r = r
         self.profil = self._sauver_profil(host)
         if r.auth_ok:
-            self.conn_lbl.configure(text='connectÃƒÂ© - %s (%s)' % (self.profil, r.banner))
+            self.conn_lbl.configure(text='connecté - %s (%s)' % (self.profil, r.banner))
         else:
-            self.conn_lbl.configure(text='connectÃƒÂ© - %s SANS auth (%s)' % (self.profil, r.banner))
+            self.conn_lbl.configure(text='connecté - %s SANS auth (%s)' % (self.profil, r.banner))
             self.log('!! auth refusee : verifier ROVER_TOKEN et le token firmware (settoken)')
         self._set_status(self.conn_lbl, 'ok' if r.auth_ok else 'warn')
         self._set_led('ok')
@@ -1111,7 +1111,7 @@ class App:
             self.r.send('telemetry 0')
             self.r.close()
             self.r = None
-        self.conn_lbl.configure(text='dÃƒÂ©connectÃƒÂ©')
+        self.conn_lbl.configure(text='déconnecté')
         self._set_status(self.conn_lbl, 'err')
         self._set_led('off')
 
@@ -1131,7 +1131,7 @@ class App:
         big = THEME.FONT_BIG if HAS_UI else ('TkDefaultFont', 11, 'bold')
 
         # ---- colonne gauche : pave directionnel ergonomique
-        c1, b1 = self._card(main, 'PILOTAGE MANUEL Ã¢â‚¬â€ ZQSD / A E (maintenir) Ã‚Â· ESPACE = STOP')
+        c1, b1 = self._card(main, 'PILOTAGE MANUEL — ZQSD / A E (maintenir) · ESPACE = STOP')
         c1.configure(width=380)
         c1.pack(side='left', padx=(0, 12), fill='y')
         if HAS_UI:
@@ -1166,7 +1166,7 @@ class App:
         right = tk.Frame(main, bg=_bg)
         right.pack(side='left', fill='both', expand=True)
 
-        c2, b2 = self._card(right, 'VITESSE DE CROISIÃƒË†RE (15 Ã¢â‚¬â€œ 40 %)')
+        c2, b2 = self._card(right, 'VITESSE DE CROISIÈRE (15 – 40 %)')
         c2.pack(fill='x', pady=(0, 10))
         row_sp = ttk.Frame(b2)
         row_sp.pack(fill='x', pady=4)
@@ -1195,21 +1195,21 @@ class App:
             else:
                 ttk.Button(row_pre, text=f'{pct} %', command=_set_pct).pack(side='left', padx=4)
 
-        c3, b3 = self._card(right, 'CONSIGNE ACTIVE & SÃƒâ€°CURITÃƒâ€°')
+        c3, b3 = self._card(right, 'CONSIGNE ACTIVE & SÉCURITÉ')
         c3.pack(fill='x', pady=(0, 10))
-        self.dir_lbl = ttk.Label(b3, text='dir: Ã¢â‚¬â€', font=big)
+        self.dir_lbl = ttk.Label(b3, text='dir: —', font=big)
         self.dir_lbl.pack(side='left', padx=8, pady=4)
 
         c4, b4 = self._card(right, 'PIVOTS ASSERVIS (GYRO)')
         c4.pack(fill='x', pady=(0, 10))
-        for lbl_p, deg in [('Ã¢Å¸Â² -90Ã‚Â° (Gauche)', -90), ('Ã¢Å¸Â³ +90Ã‚Â° (Droite)', 90), ('Ã¢â€ Â» 180Ã‚Â° Demi-tour', 180)]:
+        for lbl_p, deg in [('⟲ -90° (Gauche)', -90), ('⟳ +90° (Droite)', 90), ('↻ 180° Demi-tour', 180)]:
             if HAS_UI:
                 WDG.RoundButton(b4, text=lbl_p, kind='panel',
                                 command=lambda d=deg: self.pivot(d)).pack(side='left', padx=6, pady=6)
             else:
                 ttk.Button(b4, text=lbl_p, command=lambda d=deg: self.pivot(d)).pack(side='left', padx=6, pady=6)
 
-        c5, b5 = self._card(right, 'CHARGE MOTEURS M1Ã¢â‚¬â€œM4 (PWM LIVE)')
+        c5, b5 = self._card(right, 'CHARGE MOTEURS M1–M4 (PWM LIVE)')
         c5.pack(fill='both', expand=True)
         if HAS_UI:
             self.mot_bars = WDG.MotorBars(b5, width=420, height=116, colors=C)
@@ -1229,7 +1229,7 @@ class App:
         self._pivot_th0 = self._gyro_th
         self._pivot_target = self._gyro_th - math.radians(deg)
         self.send_move(0, 0, w)
-        self.dir_lbl.configure(text='dir: pivot %dÃ‚Â°...' % deg)
+        self.dir_lbl.configure(text='dir: pivot %d°...' % deg)
         if self.pulse_timer:
             self.root.after_cancel(self.pulse_timer)
         self.pulse_timer = self.root.after(int(max(0.2, dt) * 2500), self.stop_mot)
@@ -1247,7 +1247,7 @@ class App:
         if done:
             self.send('stop')
             self._pivot_target = None
-            self.dir_lbl.configure(text='dir: pivot %.1fÃ‚Â° OK' % math.degrees(th - th0))
+            self.dir_lbl.configure(text='dir: pivot %.1f° OK' % math.degrees(th - th0))
             self.log('pivot termine: %+.1f deg (gyro)' % math.degrees(th - th0))
             return
         self.root.after(100, self._pivot_check)
@@ -1311,7 +1311,7 @@ class App:
                 self.send_move(vx, vy, w)
             else:
                 self.full_stop()        # plus AUCUNE touche directionnelle -> stop x3
-                self.dir_lbl.configure(text='dir: Ã¢â‚¬â€')
+                self.dir_lbl.configure(text='dir: —')
 
     def on_key_press(self, e):
         if isinstance(e.widget, (tk.Entry, ttk.Entry, ttk.Spinbox, tk.Text)):
@@ -1333,7 +1333,7 @@ class App:
         aucun delai bloquant dans l'UI.
         """
         self.pressed.clear()
-        # NB : _space_down n'est PAS touche ici Ã¢â‚¬â€ c'est key_up(' ')/focus qui
+        # NB : _space_down n'est PAS touche ici — c'est key_up(' ')/focus qui
         # le rendent faux, sinon l'anti-rebond espace ne fonctionnerait pas
         # (full_stop rappele par la repetition clavierWindows ~31/s).
         if hasattr(self, 'pad'):
@@ -1348,14 +1348,14 @@ class App:
         """Fenetre qui perd le focus : AUCUNE touche ne doit rester 'enfoncee'.
 
         (Sinon la touche relachee hors focus n'est jamais vue et le rover
-        continue d'avancer.) Ne fait rien si aucune touche n'etait active Ã¢â‚¬â€
+        continue d'avancer.) Ne fait rien si aucune touche n'etait active —
         pas de rafale de stop quand on clique simplement dans un champ.
         """
         if self.pressed or getattr(self, '_space_down', False):
             self.log('!! focus perdu -> STOP (touches relachees)')
             self.full_stop()
 
-    # ---- config vidÃƒÂ©o persistÃƒÂ©e (app/rover_video.json) ----
+    # ---- config vidéo persistée (app/rover_video.json) ----
     def _video_cfg_path(self):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rover_video.json')
 
@@ -1376,7 +1376,7 @@ class App:
             self.log('video cfg: %s' % e)
 
     def _pc_ips(self):
-        """IP Tailscale (100.x) + IP LAN de ce PC Ã¢â‚¬â€ ÃƒÂ  saisir dans le champ push du tÃƒÂ©lÃƒÂ©phone."""
+        """IP Tailscale (100.x) + IP LAN de ce PC — à saisir dans le champ push du téléphone."""
         ips = []
         try:
             import subprocess
@@ -1400,7 +1400,7 @@ class App:
     def _refresh_pc_ips(self):
         try:
             ips = self._pc_ips()
-            self.video_ip_lbl.configure(text='IP de ce PC (champ push du tel : <IP>:9090) : ' + ' Ã‚Â· '.join(ips))
+            self.video_ip_lbl.configure(text='IP de ce PC (champ push du tel : <IP>:9090) : ' + ' · '.join(ips))
             self._push_addr = (ips[0] if ips else '') + ':9090'
         except Exception as e:
             self.log('pc ips: %s' % e)
@@ -1408,8 +1408,8 @@ class App:
     def _copy_push_addr(self):
         try:
             self.root.clipboard_clear()
-            self.root.clipboard_append(getattr(self, '_push_addr', '<IP-PC-TAILSCALE>:9090'))
-            self.log('Ã°Å¸â€œâ€¹ copiÃƒÂ© dans le presse-papiers : %s' % getattr(self, '_push_addr', '?'))
+            self.root.clipboard_append(getattr(self, '_push_addr', '<IP-TAILSCALE>:9090'))
+            self.log('📋 copié dans le presse-papiers : %s' % getattr(self, '_push_addr', '?'))
         except Exception as e:
             self.log('clipboard: %s' % e)
 
@@ -1419,25 +1419,25 @@ class App:
         _raised = getattr(self, '_C', {}).get('raised', '#ffffff')
         main = tk.Frame(t, bg=_bg); main.pack(fill='both', expand=True, padx=10, pady=10)
         cfg = self._load_video_cfg()
-        c0, b0 = self._card(main, 'CAMÃƒâ€°RA DU TÃƒâ€°LÃƒâ€°PHONE (MJPEG Ã¢â‚¬â€ appli AstraRover sur le tel, port 8081)')
+        c0, b0 = self._card(main, 'CAMÉRA DU TÉLÉPHONE (MJPEG — appli AstraRover sur le tel, port 8081)')
         c0.pack(fill='x', pady=6)
         row = tk.Frame(b0, bg=_raised); row.pack(fill='x', padx=6, pady=4)
         ttk.Label(row, text='URL pull:').pack(side='left')
-        self.video_url = tk.StringVar(value=cfg.get('url', 'http://<IP-TEL-TAILSCALE>:8081/video'))
+        self.video_url = tk.StringVar(value=cfg.get('url', 'http://<IP-TAILSCALE>:8081/video'))
         ttk.Entry(row, textvariable=self.video_url, width=38).pack(side='left', padx=4)
-        ttk.Button(row, text='Ã¢â€“Â¶ Start', command=self.video_start).pack(side='left', padx=4)
-        ttk.Button(row, text='Ã¢â€“Â  Stop', command=self.video_stop).pack(side='left')
-        ttk.Button(row, text='Ã¢â€¡Âª Push (rÃƒÂ©ception :9090)', command=self.video_push).pack(side='left', padx=8)
-        # IP de ce PC pour le champ push du tÃƒÂ©lÃƒÂ©phone (<IP-PC>:9090)
+        ttk.Button(row, text='▶ Start', command=self.video_start).pack(side='left', padx=4)
+        ttk.Button(row, text='■ Stop', command=self.video_stop).pack(side='left')
+        ttk.Button(row, text='⇪ Push (réception :9090)', command=self.video_push).pack(side='left', padx=8)
+        # IP de ce PC pour le champ push du téléphone (<IP-PC>:9090)
         iprow = tk.Frame(b0, bg=_raised); iprow.pack(fill='x', padx=6, pady=2)
-        self.video_ip_lbl = ttk.Label(iprow, text='IP de ce PC : Ã¢â‚¬Â¦')
+        self.video_ip_lbl = ttk.Label(iprow, text='IP de ce PC : …')
         self.video_ip_lbl.pack(side='left')
-        ttk.Button(iprow, text='Ã°Å¸â€œâ€¹ copier <IP>:9090', command=self._copy_push_addr).pack(side='left', padx=4)
-        self._push_addr = '<IP-PC-TAILSCALE>:9090'
+        ttk.Button(iprow, text='📋 copier <IP>:9090', command=self._copy_push_addr).pack(side='left', padx=4)
+        self._push_addr = '<IP-TAILSCALE>:9090'
         self._refresh_pc_ips()
-        self.video_lbl = ttk.Label(b0, text='arrÃƒÂªtÃƒÂ©e Ã¢â‚¬â€ appli AstraRover (tÃƒÂ©lÃƒÂ©phone) : Ã¢â€“Â¶ Start (pull :8081) ou Ã¢â€¡Âª Push (:9090)')
+        self.video_lbl = ttk.Label(b0, text='arrêtée — appli AstraRover (téléphone) : ▶ Start (pull :8081) ou ⇪ Push (:9090)')
         self.video_lbl.pack(anchor='w', padx=6, pady=2)
-        ttk.Label(b0, text='pare-feu : si le push ne se connecte pas, autoriser python.exe sur les rÃƒÂ©seaux privÃƒÂ©s au prompt Windows, ou (admin) : New-NetFirewallRule -DisplayName "AstraRover MJPEG push :9090" -Direction Inbound -Protocol TCP -LocalPort 9090 -Action Allow -Profile Any',
+        ttk.Label(b0, text='pare-feu : si le push ne se connecte pas, autoriser python.exe sur les réseaux privés au prompt Windows, ou (admin) : New-NetFirewallRule -DisplayName "AstraRover MJPEG push :9090" -Direction Inbound -Protocol TCP -LocalPort 9090 -Action Allow -Profile Any',
                   wraplength=620, foreground='#999999').pack(anchor='w', padx=6, pady=2)
         c1, b1 = self._card(main, 'FLUX EN DIRECT')
         c1.pack(fill='both', expand=True, pady=6)
@@ -1446,12 +1446,10 @@ class App:
         self._mj = None
         self._video_after = None
         self._vt = None
-        # relance du dernier mode vidÃƒÂ©o mÃƒÂ©morisÃƒÂ© (rover_video.json)
+        # relance du dernier mode vidéo mémorisé (rover_video.json)
         mode = cfg.get('mode')
         if mode == 'push':
             self.root.after(600, self.video_push)
-<<<<<<< Updated upstream
-=======
         elif mode == 'pull' and cfg.get('url'):
             self.root.after(600, self.video_start)
 
@@ -1461,7 +1459,7 @@ class App:
         self._save_video_cfg(url=url, mode='pull')
         self._mj = MjpegReader(url, self.log)
         self._mj.start()
-        self.video_lbl.configure(text='connexion ÃƒÂ  %s Ã¢â‚¬Â¦' % url)
+        self.video_lbl.configure(text='connexion à %s …' % url)
         self._video_tick()
 
     def video_stop(self):
@@ -1471,7 +1469,7 @@ class App:
             try: self.root.after_cancel(self._video_after)
             except Exception: pass
             self._video_after = None
-        self.video_lbl.configure(text='arrÃƒÂªtÃƒÂ©e')
+        self.video_lbl.configure(text='arrêtée')
 
     def _video_tick(self):
         mj = self._mj
@@ -1482,434 +1480,3 @@ class App:
             try:
                 import io as _io
                 from PIL import Image, ImageTk
-                img = Image.open(_io.BytesIO(f)); img.thumbnail((640, 480))
-                self._vt = ImageTk.PhotoImage(img)
-                self.video_cv.delete('all')
-                self.video_cv.create_image(2, 2, anchor='nw', image=self._vt)
-            except Exception as e:
-                self.log('video decode: %s' % e)
-        if mj.running:
-            self.video_lbl.configure(text='Ã¢â€”Â en direct Ã¢â‚¬â€ %.1f fps' % mj.fps)
-        else:
-            self.video_lbl.configure(text='erreur: %s' % (mj.err or 'connexion perdue'))
-        self._video_after = self.root.after(80, self._video_tick)
-
-    def video_push(self):
-        """Mode push : le tÃƒÂ©lÃƒÂ©phone envoie le flux vers ce PC (port 9090)."""
-        self._save_video_cfg(mode='push')
-        self.video_stop()
-        self._mj = PushReader(9090, self.log)
-        self._mj.start()
-        self.video_lbl.configure(text='push: ÃƒÂ©coute sur :9090, en attente du tÃƒÂ©lÃƒÂ©phoneÃ¢â‚¬Â¦')
-        self._video_tick()
-
-    # ================================================== onglet MOTEURS
-    def build_motors(self):
-        t = self.tab_mot
-        C = getattr(self, '_C', {})
-        _bg = C.get('bg', '#ffffff')
-        main = tk.Frame(t, bg=_bg)
-        main.pack(fill='both', expand=True, padx=14, pady=14)
-        g = 'Ghost.TButton' if HAS_UI else 'TButton'
-
-        c0, b0 = self._card(main, 'PUISSANCE & DURÃƒâ€°E DÃ¢â‚¬â„¢IMPULSION')
-        c0.pack(fill='x', pady=(0, 10))
-        ttk.Label(b0, text='Puissance PWM :').pack(side='left', padx=6)
-        self.pow_var = tk.IntVar(value=300)
-        self.pow_lbl = ttk.Label(b0, text='300', width=6, font=('Consolas', 10, 'bold'))
-
-        def _on_pow(v):
-            val = int(float(v))
-            self.pow_var.set(val)
-            self.pow_lbl.configure(text=str(val))
-
-        sc_pow = ttk.Scale(b0, from_=-3600, to=3600, orient='horizontal', length=220, command=_on_pow)
-        sc_pow.set(300)
-        sc_pow.pack(side='left', padx=6)
-        self.pow_lbl.pack(side='left')
-
-        ttk.Label(b0, text='   DurÃƒÂ©e (s) :').pack(side='left', padx=(14, 0))
-        self.dur_var = tk.DoubleVar(value=0.6)
-        self.dur_lbl = ttk.Label(b0, text='0.6 s', width=6, font=('Consolas', 10, 'bold'))
-
-        def _on_dur(v):
-            val = round(float(v), 1)
-            self.dur_var.set(val)
-            self.dur_lbl.configure(text=f'{val:.1f} s')
-
-        sc_dur = ttk.Scale(b0, from_=0.1, to=2.0, orient='horizontal', length=130, command=_on_dur)
-        sc_dur.set(0.6)
-        sc_dur.pack(side='left', padx=6)
-        self.dur_lbl.pack(side='left')
-
-        c1, b1 = self._card(main, 'TEST INDIVIDUEL DES CANAUX M1 Ã¢â‚¬â€œ M4 (Ã‚Â±3600)')
-        c1.pack(fill='x', pady=(0, 10))
-        self.ch_vars = [tk.IntVar(value=0) for _ in range(4)]
-        for i in range(4):
-            f = ttk.LabelFrame(b1, text=' M%d ' % (i + 1))
-            f.pack(side='left', expand=True, fill='x', padx=8, pady=6)
-            sc = ttk.Scale(f, from_=3600, to=-3600, orient='vertical', length=150,
-                           command=lambda v, idx=i: self.ch_vars[idx].set(int(float(v))))
-            sc.set(0)
-            sc.pack(pady=4)
-            ttk.Label(f, textvariable=self.ch_vars[i], font=('Consolas', 10, 'bold')).pack()
-            bf = ttk.Frame(f)
-            bf.pack(pady=4)
-            ttk.Button(bf, text='+', width=3, style=g,
-                       command=lambda idx=i, s=sc: (self.ch_vars[idx].set(abs(self.ch_vars[idx].get()) or 400), s.set(self.ch_vars[idx].get()))).pack(side='left', padx=2)
-            ttk.Button(bf, text='0', width=3, style=g,
-                       command=lambda idx=i, s=sc: (self.ch_vars[idx].set(0), s.set(0))).pack(side='left', padx=2)
-            ttk.Button(bf, text='-', width=3, style=g,
-                       command=lambda idx=i, s=sc: (self.ch_vars[idx].set(-abs(self.ch_vars[idx].get()) or -400), s.set(self.ch_vars[idx].get()))).pack(side='left', padx=2)
-
-        c2, b2 = self._card(main, 'EXÃƒâ€°CUTION & PRESETS DIRECTIONNELS')
-        c2.pack(fill='x', pady=(0, 8))
-        if HAS_UI:
-            WDG.RoundButton(b2, text='Ã¢â€“Â¶ Envoyer impulsion', kind='accent', command=self.pulse).pack(side='left', padx=6, pady=6)
-            WDG.RoundButton(b2, text='Ã¢â€“Â  STOP', kind='danger', command=self.stop_mot).pack(side='left', padx=6)
-            WDG.RoundButton(b2, text='RÃƒÂ©initialiser ÃƒÂ  0', kind='ghost',
-                            command=lambda: [v.set(0) for v in self.ch_vars]).pack(side='left', padx=6)
-        else:
-            ttk.Button(b2, text='Envoyer impulsion', command=self.pulse).pack(side='left', padx=6, pady=6)
-            ttk.Button(b2, text='STOP', command=self.stop_mot).pack(side='left', padx=6)
-            ttk.Button(b2, text='Tout ÃƒÂ  0', command=lambda: [v.set(0) for v in self.ch_vars]).pack(side='left', padx=6)
-
-        row_m = ttk.Frame(b2)
-        row_m.pack(fill='x', pady=(6, 4))
-        for label, mv in [('Ã¢â€“Â² Avancer', (100, 0, 0)), ('Ã¢â€“Â¼ Reculer', (-100, 0, 0)),
-                          ('Ã¢â€”â‚¬ Gauche', (0, -100, 0)), ('Ã¢â€“Â¶ Droite', (0, 100, 0)),
-                          ('Ã¢Å¸Â² Rot. G', (0, 0, -100)), ('Ã¢Å¸Â³ Rot. D', (0, 0, 100))]:
-            if HAS_UI:
-                WDG.RoundButton(row_m, text=label, kind='panel',
-                                command=lambda m=mv: self.preset_move(m)).pack(side='left', padx=4)
-            else:
-                ttk.Button(row_m, text=label, command=lambda m=mv: self.preset_move(m)).pack(side='left', padx=4)
-
-        ttk.Label(main, text='SÃƒÂ©curitÃƒÂ© : chaque essai = impulsion de la durÃƒÂ©e rÃƒÂ©glÃƒÂ©e puis arrÃƒÂªt auto (dead-man firmware 3 s).',
-                  foreground=C.get('muted', '#666')).pack(pady=4)
-
-    def pulse(self):
-        v = [x.get() for x in self.ch_vars]
-        self.send('mot %d %d %d %d' % tuple(v))
-        d = max(0.1, self.dur_var.get())
-        if self.pulse_timer:
-            self.root.after_cancel(self.pulse_timer)
-        self.pulse_timer = self.root.after(int(d * 1000), self.stop_mot)
-
-    def stop_mot(self):
-        self.send('stop')
-
-    def preset_move(self, mv):
-        vx, vy, w = mv
-        p = max(1, abs(self.pow_var.get())) // 36 or 1
-        self.send_move(vx * p // 100 or vx, vy * p // 100 or vy, w * p // 100 or w)
-        d = max(0.1, self.dur_var.get())
-        if self.pulse_timer:
-            self.root.after_cancel(self.pulse_timer)
-        self.pulse_timer = self.root.after(int(d * 1000), self.stop_mot)
-
-    # ================================================== onglet CAPTEURS
-    def build_sensors(self):
-        t = self.tab_sens
-        C = getattr(self, '_C', {})
-        _bg = C.get('bg', '#ffffff')
-        main = tk.Frame(t, bg=_bg)
-        main.pack(fill='both', expand=True, padx=14, pady=14)
-        big = THEME.FONT_BIG if HAS_UI else 'TkDefaultFont'
-
-        c0, b0 = self._card(main, 'VALEURS CAPTEURS EN DIRECT')
-        c0.pack(fill='x', pady=(0, 10))
-        self.imu_lbl = ttk.Label(b0, text='imu: Ã¢â‚¬â€', font=big)
-        self.imu_lbl.pack(side='left', padx=12, pady=6)
-        self.bat2_lbl = ttk.Label(b0, text='bat: Ã¢â‚¬â€', font=big)
-        self.bat2_lbl.pack(side='left', padx=12)
-        self.diag_lbl = ttk.Label(b0, text='diag: Ã¢â‚¬â€', font=big)
-        self.diag_lbl.pack(side='left', padx=12)
-
-        c1, b1 = self._card(main, 'SONDES & DIAGNOSTICS')
-        c1.pack(fill='x', pady=(0, 10))
-        row1 = ttk.Frame(b1)
-        row1.pack(fill='x', pady=3)
-        row2 = ttk.Frame(b1)
-        row2.pack(fill='x', pady=3)
-        cmds1 = [('Ã°Å¸â€œÂ IMU', 'imu'), ('Ã¢â€”Å’ Calib Bias (10s)', 'bias'),
-                 ('Ã°Å¸â€â€¹ Batterie', 'bat'), ('Ã°Å¸Â©Âº Diag', 'diag'), ('Ã°Å¸â€œÅ  Status', 'status')]
-        cmds2 = [('Ã°Å¸â€œÂ Pinscan', 'pinscan'), ('Ã°Å¸â€Å’ I2C Scan', 'i2csc'), ('Ã°Å¸Â§Â­ OdomÃƒÂ©trie', 'odo'),
-                 ('Ã¢Å¾Â¡ Go 1m', 'go 1'), ('Ã¢Å¸Â³ Turn 90Ã‚Â°', 'turn 90')]
-        for row, cmds in ((row1, cmds1), (row2, cmds2)):
-            for txt, cmd in cmds:
-                if HAS_UI:
-                    WDG.RoundButton(row, text=txt, kind='panel', padx=10, pady=4,
-                                    command=lambda cc=cmd: self.send(cc)).pack(side='left', padx=4)
-                else:
-                    ttk.Button(row, text=txt, command=lambda cc=cmd: self.send(cc)).pack(side='left', padx=4)
-
-    # ================================================== onglet CONSOLE
-    def build_console(self):
-        t = self.tab_cli
-        C = getattr(self, '_C', {})
-        _bg = C.get('bg', '#ffffff')
-        main = tk.Frame(t, bg=_bg)
-        main.pack(fill='both', expand=True, padx=14, pady=14)
-
-        # Raccourcis commandes frequentes
-        chips = tk.Frame(main, bg=_bg)
-        chips.pack(fill='x', pady=(0, 8))
-        ttk.Label(chips, text='Commandes rapides :', background=_bg,
-                  foreground=C.get('muted', '#888')).pack(side='left', padx=(0, 8))
-        for qcmd in ('help', 'status', 'diag', 'odo', 'odo reset', 'wifi list', 'get'):
-            if HAS_UI:
-                WDG.RoundButton(chips, text=qcmd, kind='panel', padx=9, pady=2,
-                                command=lambda c=qcmd: self.send(c)).pack(side='left', padx=3)
-            else:
-                ttk.Button(chips, text=qcmd, command=lambda c=qcmd: self.send(c)).pack(side='left', padx=3)
-
-        bar = tk.Frame(main, bg=_bg)
-        bar.pack(fill='x', pady=(0, 8))
-        self.cli_var = tk.StringVar()
-        e = ttk.Entry(bar, textvariable=self.cli_var, font=(THEME.FONT_MONO if HAS_UI else 'TkFixedFont'))
-        e.pack(side='left', fill='x', expand=True, padx=(0, 6))
-        e.bind('<Return>', lambda ev: self.cli_send())
-        self.cli_hist = []
-        self.cli_hist_idx = 0
-        self.CLI_CMDS = [
-            'ping', 'stop', 'speed', 'move', 'mot', 'telemetry', 'imu', 
-            'pinscan', 'i2csc', 'i2cr', 'bat',
-            'bias', 'diag', 'status', 'odo', 'odo reset', 'go', 'turn', 'stall',
-            'time', 'log start', 'log stop', 'log status', 'log dump', 'log erase',
-            'rec', 'play', 'macro', 'settoken', 'wifi list', 'wifi add', 'wifi del',
-            'set', 'get', 'conf save', 'conf reset', 'reboot', 'bootloader',
-            'flash', 'help', 'auth',
-        ]
-
-        def hist_up(ev):
-            if self.cli_hist and self.cli_hist_idx > 0:
-                self.cli_hist_idx -= 1
-                self.cli_var.set(self.cli_hist[self.cli_hist_idx])
-            return 'break'
-
-        def hist_down(ev):
-            if self.cli_hist and self.cli_hist_idx < len(self.cli_hist) - 1:
-                self.cli_hist_idx += 1
-                self.cli_var.set(self.cli_hist[self.cli_hist_idx])
-            else:
-                self.cli_hist_idx = len(self.cli_hist)
-                self.cli_var.set('')
-            return 'break'
-
-        def tab_complete(ev):
-            cur = self.cli_var.get()
-            for c in self.CLI_CMDS:
-                if c.startswith(cur) and c != cur:
-                    self.cli_var.set(c)
-                    e.icursor('end')
-                    break
-            return 'break'
-
-        e.bind('<Up>', hist_up)
-        e.bind('<Down>', hist_down)
-        e.bind('<Tab>', tab_complete)
-
-        if HAS_UI:
-            WDG.RoundButton(bar, text='Ã¢Å¾Â¤ Envoyer', kind='accent', command=self.cli_send).pack(side='left', padx=4)
-            WDG.RoundButton(bar, text='Ã°Å¸â€”â€˜ Effacer', kind='ghost',
-                            command=lambda: (self.log_pane.clear(), self.log('--- clear ---'))).pack(side='left', padx=4)
-            self.log_pane = WDG.LogPane(main, colors=C)
-            self.log_pane.pack(fill='both', expand=True)
-            self.log_txt = self.log_pane.text
-        else:
-            ttk.Button(bar, text='Envoyer', command=self.cli_send).pack(side='left', padx=4)
-            ttk.Button(bar, text='Effacer', command=lambda: self.log('--- clear ---')).pack(side='left', padx=4)
-            self.log_txt = tk.Text(main, height=24, state='disabled')
-            self.log_txt.pack(fill='both', expand=True, padx=4, pady=4)
-
-    def cli_send(self):
-        c = self.cli_var.get().strip()
-        if not c:
-            return
-        first = c.split()[0] if c.split() else ''
-        if first in ('reboot', 'bootloader', 'flash'):
-            try:
-                from tkinter import messagebox
-                if not messagebox.askyesno('Confirmation',
-                                           'Commande dangereuse: %r\nConfirmer ?' % c):
-                    self.log('>> annule: ' + c)
-                    self.cli_var.set('')
-                    return
-            except Exception:
-                pass
-        self.send(c)
-        if not self.cli_hist or self.cli_hist[-1] != c:
-            self.cli_hist.append(c)
-        self.cli_hist_idx = len(self.cli_hist)
-        self.cli_var.set('')
-
-    # ================================================== boucle principale
-    def poll(self):
-        self._traiter_connexion()
-        if self.r:
-            try:
-                while True:
-                    k, v = self.r.q.get_nowait()
-                    if k == '__closed__':
-                        self.conn_lbl.configure(text='CONNEXION PERDUE')
-                        self._set_status(self.conn_lbl, 'err')
-                        self._set_led('err')
-                        self.r = None
-                    elif k == '__lost__':
-                        self.conn_lbl.configure(text='LIEN PERDU - reconnexion...')
-                        self._set_status(self.conn_lbl, 'err')
-                        self._set_led('err')
-                        self.log('!! lien perdu (%s) - reconnexion auto, consigne non rejouee'
-                                 % (v or '?'))
-                    elif k == '__reconnected__':
-                        self.conn_lbl.configure(text='reconnectÃƒÂ© - %s (%s)'
-                                                % (getattr(self, 'profil', '?'), v or 'ok'))
-                        self._set_status(self.conn_lbl, 'ok')
-                        self._set_led('ok')
-                        self.log('== lien retabli (%s) - stop + speed + telemetry renvoyes' % (v or 'ok'))
-                        # SECURITE : STOP en premier Ã¢â‚¬â€ le rover ne doit JAMAIS
-                        # rester sur la derniere consigne d'un lien precedent.
-                        self.pressed.clear()
-                        self._space_down = False
-                        self.send('stop')
-                        self.send('speed %d' % self.speed_var.get())
-                        self.send('telemetry 1')
-                    elif v.startswith('bat '):
-                        self.bat_lbl.configure(text='bat: %s V' % v[4:])
-                        self.bat2_lbl.configure(text='bat: %s V' % v[4:])
-                        try:
-                            vb = float(v[4:])
-                            self._bat_check(vb)
-                            if self.bat_gauge:
-                                self.bat_gauge.set_voltage(vb)
-                                self.bat_gauge.set_low(vb < 6.4)
-                        except ValueError:
-                            pass
-                    elif v.startswith('tl '):
-                        self.mapper.feed_line(v, self.speed_var.get())
-                        self._gyro_th = self.mapper.th_gyro
-                        if self.mapper.vbat:
-                            self.bat_lbl.configure(text='bat: %.1f V' % self.mapper.vbat)
-                            self.bat2_lbl.configure(text='bat: %.1f V' % self.mapper.vbat)
-                            self._bat_check(self.mapper.vbat)
-                        try:
-                            pp = v.split()
-                            cc = [int(pp[2 + i]) for i in range(4)]
-                            if getattr(self, 'mot_bars', None) is not None:
-                                self.mot_bars.set_levels(cc)
-                        except (ValueError, IndexError):
-                            pass
-                    elif v.startswith('imu '):
-                        self.imu_lbl.configure(text=v)
-                        self.log('<< ' + v)
-                    elif v.startswith('diag '):
-                        self.diag_lbl.configure(text=v)
-                        self.log('<< ' + v)
-                    elif v.startswith('status '):
-                        d = {}
-                        for tok in v.split()[1:]:
-                            k, _, val = tok.partition('=')
-                            if k:
-                                d[k] = val
-                        self.last_status = d
-                        try:
-                            rssi = int(d.get('rssi', '0') or 0)
-                        except ValueError:
-                            rssi = 0
-                        if getattr(self, 'rssi_gauge', None) is not None:
-                            self.rssi_gauge.set_dbm(rssi)
-                        if d.get('lockout') == '1':
-                            self.log('!! LOCKOUT actif (bat_crit ou tilt) Ã¢â‚¬â€ commandes move bloquees')
-                    elif v.startswith('warn '):
-                        self.log('<< ' + v)
-                        if v.startswith('warn bat_'):
-                            self._bat_warned = True
-                            self.bat_lbl.configure(foreground='red')
-                            if self.bat_gauge:
-                                self.bat_gauge.set_low(True)
-                            self.log('!! ALERTE BATTERIE: ' + v + ' Ã¢â‚¬â€ stop 6.4 V / warn 6.8 V')
-                        elif v.startswith('warn tilt'):
-                            self.log('!! ALERTE TILT: rover bascule, moteurs bloques (err lockout)')
-                        elif v.startswith('warn stall'):
-                            self.log('!! ALERTE STALL: ' + v)
-                    elif v.startswith('err lockout') or v.startswith('err rate'):
-                        self.log('!! ' + v)
-                        self.conn_lbl.configure(text=v)
-                        self._set_status(self.conn_lbl, 'warn')
-                    elif v and v != 'pong':
-                        self.log('<< ' + v)
-            except queue.Empty:
-                pass
-        self._update_hud()
-        self.root.after(100, self.poll)
-
-    def _bat_check(self, vb):
-        """Securite batterie : warn < 6.4 V, et STOP auto envoye une fois par episode bas."""
-        if vb < 6.4:
-            if not getattr(self, '_bat_warned', False):
-                self._bat_warned = True
-                self.log('!! BATTERIE BASSE %.1f V (2S) Ã¢â‚¬â€ risque de brownout, branche l USB ou charge' % vb)
-                self.bat_lbl.configure(foreground='red')
-            if not getattr(self, '_bat_stopped', False):
-                self._bat_stopped = True
-                if self.r and self.r.alive:
-                    self.send('stop')
-                self.log('!! STOP auto envoye (bat < 6.4 V)')
-        elif vb >= 6.6:
-            self._bat_warned = False
-            self._bat_stopped = False
-            self.bat_lbl.configure(foreground=getattr(self, '_C', {}).get('text', '#000000'))
-
-    def _update_hud(self):
-        """Met a jour la barre de statut (jauge batterie, pose, cap, diag, cadran)."""
-        if not HAS_UI and not HAS_LAYOUT:
-            return
-        m = self.mapper
-        if getattr(self, 'st_pose', None) is not None:
-            self.st_pose.configure(text='pose: ' + m.pose_line())
-        if getattr(self, 'st_cap', None) is not None:
-            mode = 'gyro' if (m.use_gyro and m.gz_calibrated) else 'cmd'
-            self.st_cap.configure(text='cap: %dÃ‚Â° %s' % (round(math.degrees(m.th)) % 360, mode))
-        if getattr(self, 'st_diag', None) is not None:
-            d = m.diag
-            rej = d['bad_dt'] + d['dup']
-            self.st_diag.configure(text='%d tr / %d rej' % (d['n'], rej))
-        if getattr(self, 'pose_card', None):
-            self.pose_card.set('%.2f, %.2f' % (m.x, m.y))
-        if getattr(self, 'cap_card', None):
-            mode = 'gyro' if (m.use_gyro and m.gz_calibrated) else 'cmd'
-            self.cap_card.set('%dÃ‚Â° %s' % (round(math.degrees(m.th)) % 360, mode),
-                              state='ok' if mode == 'gyro' else None)
-        if getattr(self, 'diag_card', None):
-            d = m.diag
-            rej = d['bad_dt'] + d['dup']
-            self.diag_card.set('%d tr / %d rej' % (d['n'], rej), state='err' if rej else 'ok')
-        if getattr(self, 'bat_gauge', None) and m.vbat:
-            self.bat_gauge.set_voltage(m.vbat)
-            self.bat_gauge.set_low(m.vbat < 6.4)
-        if hasattr(self, 'dial'):
-            self.dial.set_heading(math.degrees(m.th) % 360)
-
-    def quit(self):
-        if self.r:
-            self.r.send('stop')
-            self.r.send('telemetry 0')
-            time.sleep(0.15)
-            self.r.close()
-        self.root.destroy()
-
-
-if __name__ == '__main__':
-    if '--tk' in sys.argv:
-        # Ancienne interface tkinter (legacy)
-        root = tk.Tk()
-        App(root)
-        root.mainloop()
-    else:
-        # Interface web v2 Ã‚Â« Command Deck Ã‚Â» (webapp_v2.html) par dÃƒÂ©faut, embarquÃƒÂ©e
-        # via PyWebView, pont JS<->Python assurÃƒÂ© par app/rover_webui.py (rÃƒÂ©utilise
-        # la classe Rover). --debug ouvre les DevTools. --tk = ancienne UI tkinter.
-        from rover_webui import lancer_webui
-        lancer_webui(debug='--debug' in sys.argv)
->>>>>>> Stashed changes

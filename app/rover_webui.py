@@ -1,20 +1,20 @@
-"""Interface web v2 Â« Command Deck Â» servie en local par rover_app â€” opÃ©rationnelle, honnÃªte, sans crash.
+"""Interface web v2 « Command Deck » servie en local par rover_app — opérationnelle, honnête, sans crash.
 
-Lancement (depuis VS Code : tÃ¢che "â–¶ Lancer Astra-Rover (interface web)", ou terminal) :
-    py app\\rover_app.py                 # serveur local http://127.0.0.1:8765 + navigateur (DÃ‰FAUT, stable)
+Lancement (depuis VS Code : tâche "▶ Lancer Astra-Rover (interface web)", ou terminal) :
+    py app\\rover_app.py                 # serveur local http://127.0.0.1:8765 + navigateur (DÉFAUT, stable)
     py app\\rover_app.py --port=9000     # autre port
-    py app\\rover_app.py --webview       # fenÃªtre PyWebView embarquÃ©e (optionnel ; si WebView2 plante,
+    py app\\rover_app.py --webview       # fenêtre PyWebView embarquée (optionnel ; si WebView2 plante,
                                          #   fallback auto sur serveur+navigateur)
     py app\\rover_app.py --tk            # ancienne interface tkinter (legacy)
 
 UI : webapp_v2.html (racine projet) = copie conforme de mockup_interface.html.
-Le serveur sert cette page en la SANITISANT (plus aucune valeur fictive codÃ©e en dur :
-pas de "CONNECTÃ‰", pas de "7,62 V" initiaux) et en y injectant BRIDGE_JS.
+Le serveur sert cette page en la SANITISANT (plus aucune valeur fictive codée en dur :
+pas de "CONNECTÉ", pas de "7,62 V" initiaux) et en y injectant BRIDGE_JS.
 
-RÃ¨gle d'honnÃªtetÃ© : tant que /api/status ne rÃ©pond pas alive:true -> pastille
-"DÃ‰CONNECTÃ‰ âš ", vidÃ©o "NO SIGNAL", radar/carte en attente, console vide, AUCUNE
-animation dÃ©mo, et /api/send renvoie ok:false (aucune commande fantÃ´me).
-La dÃ©mo animÃ©e ne tourne que si on ouvre le fichier HTML directement (file://, sans serveur).
+Règle d'honnêteté : tant que /api/status ne répond pas alive:true -> pastille
+"DÉCONNECTÉ ⚠", vidéo "NO SIGNAL", radar/carte en attente, console vide, AUCUNE
+animation démo, et /api/send renvoie ok:false (aucune commande fantôme).
+La démo animée ne tourne que si on ouvre le fichier HTML directement (file://, sans serveur).
 
 API HTTP :
     GET /  /frame.jpg  /api/status  /api/send?cmd=  /api/cmd?cmd=&t=  /api/connect?host=&port=&token=
@@ -46,7 +46,7 @@ import rover_conn  # noqa: E402
 
 # ================================================================ Bridge
 class Bridge:
-    """Pont rover <-> UI, indÃ©pendant du transport (HTTP ou pywebview)."""
+    """Pont rover <-> UI, indépendant du transport (HTTP ou pywebview)."""
 
     def __init__(self):
         self.r = None
@@ -57,7 +57,7 @@ class Bridge:
         self._push = None
         self._sse_cond = threading.Condition()
         self._sse_lines = deque(maxlen=500)
-        # cache Tailscale : un thread dÃ©diÃ© rafraÃ®chit toutes les 5 s, /api/tailscale rÃ©pond instantanÃ©ment
+        # cache Tailscale : un thread dédié rafraîchit toutes les 5 s, /api/tailscale répond instantanément
         self._ts_lock = threading.Lock()
         self._ts_cache = json.dumps({'ok': False, 'erreur': 'init'}, ensure_ascii=False)
 
@@ -100,7 +100,7 @@ class Bridge:
             ok = bool(getattr(r, 'alive', False))
             if ok:
                 try:
-                    # SECURITE : stop en PREMIER apres (re)connexion â€” le rover ne
+                    # SECURITE : stop en PREMIER apres (re)connexion — le rover ne
                     # doit jamais rester sur la consigne d'un lien precedent.
                     r.send('stop', quiet=True)
                     r.send('telemetry 1', quiet=True)
@@ -122,7 +122,7 @@ class Bridge:
             self.r = None
 
     def send(self, cmd):
-        """Commande brute. False si non connectÃ© â€” aucune commande fantÃ´me."""
+        """Commande brute. False si non connecté — aucune commande fantôme."""
         with self._lock:
             r = self.r
         if r is not None and getattr(r, 'alive', False):
@@ -130,7 +130,7 @@ class Bridge:
         return False
 
     def cmd(self, cmd, timeout=2.0):
-        """Envoie une commande et draine SA reponse â€” sans voler les autres.
+        """Envoie une commande et draine SA reponse — sans voler les autres.
 
         - _cmd_lock : un SEUL consommateur cmd a la fois (les pollers
           status/odo/dist/scan ne se cambriolent plus mutuellement, et le
@@ -174,7 +174,7 @@ class Bridge:
         return '\n'.join(out)
 
     def status(self):
-        """JSON avec 'alive' rÃ©el â€” seule source de vÃ©ritÃ© pour l'Ã©tat CONNECTÃ‰."""
+        """JSON avec 'alive' réel — seule source de vérité pour l'état CONNECTÉ."""
         raw = self.cmd('status', 2.0)
         out = {}
         for tok in raw.replace('\n', ' ').split():
@@ -188,7 +188,7 @@ class Bridge:
         return json.dumps(out, ensure_ascii=False)
 
     def tailscale(self):
-        """Renvoie le cache (rafraÃ®chi en arriÃ¨re-plan) : jamais d'appel bloquant cÃ´tÃ© requÃªte HTTP."""
+        """Renvoie le cache (rafraîchi en arrière-plan) : jamais d'appel bloquant côté requête HTTP."""
         with self._ts_lock:
             return self._ts_cache
 
@@ -206,7 +206,7 @@ class Bridge:
             time.sleep(5)
 
     def _tailscale_compute(self):
-        """Ã‰tat Tailscale du PC : backend, peers online, et ping du rover via le tailnet."""
+        """État Tailscale du PC : backend, peers online, et ping du rover via le tailnet."""
         import shutil
         import subprocess
         if shutil.which('tailscale') is None:
@@ -232,7 +232,7 @@ class Bridge:
                    'moi': {'name': me.get('HostName'), 'ips': me.get('TailscaleIPs') or []},
                    'peers': peers}
             try:
-                pr = subprocess.run(['tailscale', 'ping', '--timeout', '2s', '10.194.178.52'],
+                pr = subprocess.run(['tailscale', 'ping', '--timeout', '2s', '<IP-ROVER-LOCAL>'],
                                     capture_output=True, text=True, timeout=3)
                 txt = (pr.stdout or '') + (pr.stderr or '')
                 out['ping_rover'] = txt.strip().splitlines()[-1] if txt.strip() else 'timeout'
@@ -243,7 +243,7 @@ class Bridge:
             return {'ok': False, 'erreur': str(e)}
 
     def ping_rtt(self):
-        """RTT rÃ©el en ms : envoie 'ping', attend 'pong' (sinon -1 si non connectÃ©)."""
+        """RTT réel en ms : envoie 'ping', attend 'pong' (sinon -1 si non connecté)."""
         with self._lock:
             r = self.r
         if r is None or not getattr(r, 'alive', False):
@@ -272,7 +272,7 @@ class Bridge:
             if self._push is None:
                 self._push = PushReader(int(port), self.log)
                 self._push.start()
-                self.log('video push: Ã©coute :%d' % int(port))
+                self.log('video push: écoute :%d' % int(port))
             return True
         except Exception as e:
             self.log('start_video err: %s' % e)
@@ -298,11 +298,11 @@ class Bridge:
         return f
 
     def _pump(self):
-        """Pousse tl/warn/err vers SSE (/api/events) et vers la webview si prÃ©sente.
+        """Pousse tl/warn/err vers SSE (/api/events) et vers la webview si présente.
 
-        Draine par petites tranches (0.15 s + sortie anticipÃ©e quand la file
-        Ã©tait vide) : une rÃ©ponse Ã  une commande /api/cmd n'est volÃ©e que
-        ~0.15 s au pire avant d'Ãªtre remise dans la file.
+        Draine par petites tranches (0.15 s + sortie anticipée quand la file
+        était vide) : une réponse à une commande /api/cmd n'est volée que
+        ~0.15 s au pire avant d'être remise dans la file.
         """
         while True:
             try:
@@ -336,27 +336,27 @@ def _auto_connect(bridge, delai=1.0):
         time.sleep(delai)
         host = bridge.default_host()
         if not host:
-            print('[rover_webui] aucun profil dans rover_conn.json â€” connexion manuelle: /api/connect?host=...')
+            print('[rover_webui] aucun profil dans rover_conn.json — connexion manuelle: /api/connect?host=...')
             return
         res = bridge.connect(host, PORT, None)
         print('[rover_webui] connexion auto -> %s : %s' % (host, res))
     except Exception:
-        print('[rover_webui] auto_connect a plantÃ© :')
+        print('[rover_webui] auto_connect a planté :')
         traceback.print_exc()
 
 
 # ================================================================ sanitisation du HTML servi
-# Supprime les valeurs fictives codÃ©es en dur dans la maquette AVANT injection du pont.
+# Supprime les valeurs fictives codées en dur dans la maquette AVANT injection du pont.
 SANITIZE = [
-    ('<title>Astra-Rover Command Deck â€” Maquette</title>',
-     '<title>Astra-Rover Command Deck â€” LIVE (serveur local)</title>'),
-    ('<span id="conn-state">CONNECTÃ‰</span> 10.194.178.52 Â· tailnet Â· RTT <span id="h-rtt" class="mono">23</span> ms',
-     '<span id="conn-state" style="color:var(--danger)">DÃ‰CONNECTÃ‰ âš </span> Â· RTT <span id="h-rtt" class="mono">--</span> ms'),
+    ('<title>Astra-Rover Command Deck — Maquette</title>',
+     '<title>Astra-Rover Command Deck — LIVE (serveur local)</title>'),
+    ('<span id="conn-state">CONNECTÉ</span> <IP-ROVER-LOCAL> · tailnet · RTT <span id="h-rtt" class="mono">23</span> ms',
+     '<span id="conn-state" style="color:var(--danger)">DÉCONNECTÉ ⚠</span> · RTT <span id="h-rtt" class="mono">--</span> ms'),
     ('id="g-bat">7,62 V', 'id="g-bat">--'),
     ('id="g-rssi">-52 dBm', 'id="g-rssi">--'),
     ('id="g-rtt">23 ms', 'id="g-rtt">--'),
-    ('id="g-temp">41,2 Â°C', 'id="g-temp">--'),
-    ('id="g-tilt">1,2Â°', 'id="g-tilt">--'),
+    ('id="g-temp">41,2 °C', 'id="g-temp">--'),
+    ('id="g-tilt">1,2°', 'id="g-tilt">--'),
     ('id="g-conso">4,8 W', 'id="g-conso">--'),
     ('id="g-eta" style="color:var(--ok)">1 h 24 min', 'id="g-eta">--'),
     ('id="p-bat">7,62', 'id="p-bat">--'),
@@ -376,20 +376,20 @@ def sanitize_page(html):
     return html
 
 
-# ================================================================ page servie (jamais pÃ©rimÃ©e)
+# ================================================================ page servie (jamais périmée)
 _PAGE_LOCK = threading.Lock()
 _PAGE_CACHE = {}          # {'key': (mtime_ns, size), 'page': str}
 
 
 def page_servie(html_path):
-    """Page sanitizÃ©e (+ emplacement du pont), RELUE dÃ¨s que le fichier change.
+    """Page sanitizée (+ emplacement du pont), RELUE dès que le fichier change.
 
-    Bug corrigÃ© : la page Ã©tait lue UNE SEULE FOIS au dÃ©marrage du serveur. Une
-    instance dÃ©jÃ  lancÃ©e resservait donc indÃ©finiment l'ancienne page (dÃ©mo,
-    faux Â« CONNECTÃ‰ Â») alors que les correctifs Ã©taient bien sur le disque â€” et
-    comme un port occupÃ© fait basculer sur le port suivant, le navigateur
-    pouvait atterrir sur cette copie pÃ©rimÃ©e. Ici : mtime+taille â†’ relecture
-    immÃ©diate, donc plus aucune page figÃ©e en RAM.
+    Bug corrigé : la page était lue UNE SEULE FOIS au démarrage du serveur. Une
+    instance déjà lancée resservait donc indéfiniment l'ancienne page (démo,
+    faux « CONNECTÉ ») alors que les correctifs étaient bien sur le disque — et
+    comme un port occupé fait basculer sur le port suivant, le navigateur
+    pouvait atterrir sur cette copie périmée. Ici : mtime+taille → relecture
+    immédiate, donc plus aucune page figée en RAM.
     """
     try:
         st = os.stat(html_path)
@@ -414,7 +414,7 @@ def page_servie(html_path):
 def make_handler(bridge, html_path):
 
     class H(BaseHTTPRequestHandler):
-        disable_nagle_algorithm = True   # TCP_NODELAY sur chaque rÃ©ponse (Ã©vite les stalls Nagle 40-200 ms sur /frame.jpg et l'API)
+        disable_nagle_algorithm = True   # TCP_NODELAY sur chaque réponse (évite les stalls Nagle 40-200 ms sur /frame.jpg et l'API)
         def log_message(self, *a):
             pass
 
@@ -472,8 +472,8 @@ def make_handler(bridge, html_path):
                 elif p == '/api/profiles':
                     self._json(bridge.profiles())
                 elif p == '/api/version':
-                    # empreinte de la page RÃ‰ELLEMENT servie : permet Ã  une 2e
-                    # instance de dÃ©tecter qu'elle tourne avec du code pÃ©rimÃ©.
+                    # empreinte de la page RÉELLEMENT servie : permet à une 2e
+                    # instance de détecter qu'elle tourne avec du code périmé.
                     try:
                         st = os.stat(html_path)
                         info = {'page_mtime': round(st.st_mtime, 3), 'page_size': st.st_size}
@@ -540,11 +540,11 @@ def make_handler(bridge, html_path):
 
 
 def _sonde_instance(url, timeout=1.5):
-    """DÃ©crit l'instance Astra dÃ©jÃ  prÃ©sente sur `url`, None si ce n'est pas elle.
+    """Décrit l'instance Astra déjà présente sur `url`, None si ce n'est pas elle.
 
-    /api/version donne l'empreinte de la page servie (ajoutÃ©e avec ce correctif) ;
-    les instances ANTÃ‰RIEURES n'ont pas cette route : on les reconnaÃ®t quand mÃªme
-    Ã  /api/status, avec une empreinte inconnue, pour pouvoir prÃ©venir au lieu de
+    /api/version donne l'empreinte de la page servie (ajoutée avec ce correctif) ;
+    les instances ANTÉRIEURES n'ont pas cette route : on les reconnaît quand même
+    à /api/status, avec une empreinte inconnue, pour pouvoir prévenir au lieu de
     laisser le navigateur atterrir sur une vieille page sans rien dire.
     """
     try:
@@ -566,7 +566,7 @@ def _sonde_instance(url, timeout=1.5):
 
 def lancer_serveur(bridge, html_path=None, port=DEFAULT_PORT, ouvrir=True):
     html_path = html_path or HTML_PATH
-    # PAS de SO_REUSEADDR : un port dÃ©jÃ  liÃ© = une autre instance tourne dÃ©jÃ .
+    # PAS de SO_REUSEADDR : un port déjà lié = une autre instance tourne déjà.
     class NoReuseHTTPServer(ThreadingHTTPServer):
         allow_reuse_address = False
 
@@ -583,18 +583,18 @@ def lancer_serveur(bridge, html_path=None, port=DEFAULT_PORT, ouvrir=True):
             port = p
             break
         except OSError:
-            # Port occupÃ© : on ne dÃ©marre PAS un doublon muet (c'Ã©tait la cause
-            # du Â« l'UI affiche encore la dÃ©mo Â» : une 2e instance servait une
-            # page figÃ©e en RAM sur le port suivant et le navigateur s'y ouvrait).
+            # Port occupé : on ne démarre PAS un doublon muet (c'était la cause
+            # du « l'UI affiche encore la démo » : une 2e instance servait une
+            # page figée en RAM sur le port suivant et le navigateur s'y ouvrait).
             url_existante = 'http://127.0.0.1:%d/' % p
             info = _sonde_instance(url_existante)
             if info is None:
-                continue          # occupÃ© par autre chose -> port suivant
+                continue          # occupé par autre chose -> port suivant
             a_jour = (disque_key is not None and info.get('page_mtime') is not None
                       and (info.get('page_mtime'), info.get('page_size')) == disque_key)
             if a_jour:
-                print('[rover_webui] instance dÃ©jÃ  active sur %s (pid %s) â€” rÃ©utilisÃ©e, '
-                      'aucun 2e serveur lancÃ©.' % (url_existante, info.get('pid')))
+                print('[rover_webui] instance déjà active sur %s (pid %s) — réutilisée, '
+                      'aucun 2e serveur lancé.' % (url_existante, info.get('pid')))
                 if ouvrir:
                     try:
                         webbrowser.open(url_existante)
@@ -603,20 +603,20 @@ def lancer_serveur(bridge, html_path=None, port=DEFAULT_PORT, ouvrir=True):
                 return None, url_existante
             if info.get('pid') == '?':
                 print('[rover_webui] ATTENTION : ancienne instance Astra sur %s (sans /api/version) : '
-                      'elle sert une page peut-Ãªtre PÃ‰RIMÃ‰E (dÃ©mo, faux Â« CONNECTÃ‰ Â»).'
+                      'elle sert une page peut-être PÉRIMÉE (démo, faux « CONNECTÉ »).'
                       % url_existante)
-                print('[rover_webui]            fermez sa fenÃªtre/console pour la libÃ©rer, '
-                      'sinon cette instance dÃ©marre Ã  cÃ´tÃ© avec le code Ã  jour.')
+                print('[rover_webui]            fermez sa fenêtre/console pour la libérer, '
+                      'sinon cette instance démarre à côté avec le code à jour.')
             else:
-                print('[rover_webui] ATTENTION : instance PÃ‰RIMÃ‰E sur %s (pid %s, page de %s octets) '
+                print('[rover_webui] ATTENTION : instance PÉRIMÉE sur %s (pid %s, page de %s octets) '
                       'alors que le disque en fait %s : elle sert une ANCIENNE page.'
                       % (url_existante, info.get('pid'), info.get('page_size'),
                          disque_key[1] if disque_key else '?'))
-                print('[rover_webui]            arrÃªtez-la puis relancez :  '
+                print('[rover_webui]            arrêtez-la puis relancez :  '
                       'Stop-Process -Id %s' % info.get('pid'))
-            continue              # page pÃ©rimÃ©e -> on dÃ©marre Ã  cÃ´tÃ© (code Ã  jour)
+            continue              # page périmée -> on démarre à côté (code à jour)
     if httpd is None:
-        raise RuntimeError('ports %d-%d tous occupÃ©s' % (port, port + 19))
+        raise RuntimeError('ports %d-%d tous occupés' % (port, port + 19))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = 'http://127.0.0.1:%d/' % port
     print('[rover_webui] UI servie sur %s' % url)
@@ -637,9 +637,9 @@ def _ensure_pywebview():
         return None
 
 
-# Script injectÃ© dans la page servie (et en mode webview). AUCUN changement visuel.
-# RÃ¨gle d'honnÃªtetÃ© : si le pont est prÃ©sent, AUCUNE donnÃ©e dÃ©mo n'est montrÃ©e/animÃ©e.
-# file:// pur (sans serveur, sans webview) = dÃ©mo complÃ¨te, c'est le seul cas Â« dÃ©mo Â».
+# Script injecté dans la page servie (et en mode webview). AUCUN changement visuel.
+# Règle d'honnêteté : si le pont est présent, AUCUNE donnée démo n'est montrée/animée.
+# file:// pur (sans serveur, sans webview) = démo complète, c'est le seul cas « démo ».
 BRIDGE_JS = r"""
 (function(){
   try {
@@ -669,11 +669,11 @@ BRIDGE_JS = r"""
   window.astraApi = api;
   var log = function(m, cls){ if (window.pushLogText) pushLogText(m, cls || 'c-info'); };
 
-  // --- marqueur VISIBLE : si le titre ne contient pas "PONT ACTIF", la page tourne en pur dÃ©mo ---
-  document.title = 'ðŸ›°ï¸ ASTRA-ROVER â€” PONT ACTIF';
-  console.log('[astra] pont actif, mode=' + (isPy ? 'pywebview' : 'http') + ' â€” Dev: 5 clics logo ou "d" x3');
+  // --- marqueur VISIBLE : si le titre ne contient pas "PONT ACTIF", la page tourne en pur démo ---
+  document.title = '🛰️ ASTRA-ROVER — PONT ACTIF';
+  console.log('[astra] pont actif, mode=' + (isPy ? 'pywebview' : 'http') + ' — Dev: 5 clics logo ou "d" x3');
 
-  // --- purge des logs/console de dÃ©mo dÃ©jÃ  affichÃ©s au chargement ---
+  // --- purge des logs/console de démo déjà affichés au chargement ---
   var c0 = document.getElementById('console'); if (c0) c0.innerHTML = '';
   var m0 = document.getElementById('mlog'); if (m0) m0.innerHTML = '';
   // --- plus aucun log fictif ensuite ---
@@ -683,14 +683,14 @@ BRIDGE_JS = r"""
     ['prog','surf','tsec','obs'].forEach(function(k){
       try { Object.defineProperty(S, k, { configurable:true, get:function(){ return S['_' + k] !== undefined ? S['_' + k] : 0; }, set:function(v){ S['_' + k] = v; } }); } catch(e){}
     });
-    // S.offline reflÃ¨te l'Ã©tat live rÃ©el (l'animation dÃ©mo de la page suit cet Ã©tat)
+    // S.offline reflète l'état live réel (l'animation démo de la page suit cet état)
     try { Object.defineProperty(S, 'offline', { configurable:true, get:function(){ return !(window.astra && astra.live); }, set:function(v){} }); } catch(e){ S.offline = true; }
-    // bloc dÃ©mo de la page PERMANENTMENT gelÃ© quand le pont est prÃ©sent (S.stopped forcÃ© Ã  true)
+    // bloc démo de la page PERMANENTMENT gelé quand le pont est présent (S.stopped forcé à true)
     try { Object.defineProperty(S, 'stopped', { configurable:true, get:function(){ return true; }, set:function(v){} }); } catch(e){ S.stopped = true; }
   }
-  // Ã©tat initial honnÃªte
+  // état initial honnête
   var cs0 = document.getElementById('conn-state');
-  if (cs0){ cs0.textContent = 'DÃ‰CONNECTÃ‰ âš '; cs0.style.color = 'var(--danger)'; }
+  if (cs0){ cs0.textContent = 'DÉCONNECTÉ ⚠'; cs0.style.color = 'var(--danger)'; }
   var cd0 = document.getElementById('conn-dot');
   if (cd0){ cd0.style.background = 'var(--danger)'; cd0.style.boxShadow = '0 0 6px var(--danger)'; }
 
@@ -709,15 +709,15 @@ BRIDGE_JS = r"""
       if (p[0] !== 'tl') log(l, p[0] === 'err' ? 'c-err' : (p[0] === 'warn' ? 'c-warn' : 'c-info'));
     }
   };
-  // SSE : tÃ©lÃ©mÃ©trie live (mode serveur)
+  // SSE : télémétrie live (mode serveur)
   if (!isPy && window.EventSource){
     try { var es = new EventSource('/api/events'); es.onmessage = function(ev){ astra.onLine(ev.data); }; } catch(e){}
   }
 
-  // ---- STOP rÃ©el ----
-  // stopRush : rafale de n 'stop' espacÃ©s de 50 ms. Le firmware rate-limit
+  // ---- STOP réel ----
+  // stopRush : rafale de n 'stop' espacés de 50 ms. Le firmware rate-limit
   // (~20 cmd/s) rejette un stop unique qui suit une rafale de move ('err rate')
-  // -> le rover continuait. 3 stop espacÃ©s garantissent qu'au moins un passe.
+  // -> le rover continuait. 3 stop espacés garantissent qu'au moins un passe.
   function stopRush(n){
     n = n || 3;
     for (var i = 0; i < n; i++){
@@ -726,7 +726,7 @@ BRIDGE_JS = r"""
   }
   var _fakeStop = window.fakeStop;
   window.fakeStop = function(){ stopRush(3); keys = {}; if (_fakeStop) _fakeStop(); };
-  // ---- console dev rÃ©elle ----
+  // ---- console dev réelle ----
   var _devSend = window.devSend;
   window.devSend = function(c){
     var v = String(c || (document.getElementById('dev-cmd') || {}).value || '').trim();
@@ -739,16 +739,16 @@ BRIDGE_JS = r"""
     } else if (v === 'video' || v === 'video push'){
       startVideoSmart();
     } else if (v === 'video off' || v === 'stopvideo'){
-      if (typeof VP !== 'undefined') VP.userStopped = true;   // bloque le dÃ©marrage auto
-      stopVideo(); log('vidÃ©o arrÃªtÃ©e (retour NO SIGNAL)', 'c-info');
+      if (typeof VP !== 'undefined') VP.userStopped = true;   // bloque le démarrage auto
+      stopVideo(); log('vidéo arrêtée (retour NO SIGNAL)', 'c-info');
     } else if (v.indexOf('fps ') === 0){
-      // rÃ¨gle le plafond de fps du serveur vidÃ©o du tÃ©lÃ©phone (?fps= sur l'URL du pull courant)
-      if (v === 'fps help'){ log('fps 5..60 â€” ex: "fps 30" (max ~30 = limite preview camÃ©ra)', 'c-info'); }
+      // règle le plafond de fps du serveur vidéo du téléphone (?fps= sur l'URL du pull courant)
+      if (v === 'fps help'){ log('fps 5..60 — ex: "fps 30" (max ~30 = limite preview caméra)', 'c-info'); }
       else {
         var n = parseInt(v.slice(4), 10);
         if (n >= 5 && n <= 60){
           var base = VP.lastPullUrl || '';
-          if (!base){ log('pas de flux pull actif â€” lance d\'abord "pull" ou un bouton SD/HD/FULL', 'c-warn'); }
+          if (!base){ log('pas de flux pull actif — lance d\'abord "pull" ou un bouton SD/HD/FULL', 'c-warn'); }
           else {
             var u2 = base.replace(/[?&]fps=\d+/, '');
             u2 += (u2.indexOf('?') >= 0 ? '&' : '?') + 'fps=' + n;
@@ -760,19 +760,19 @@ BRIDGE_JS = r"""
     } else if (v === 'pull' || v.indexOf('pull ') === 0){
       var a = v.split(/\s+/).filter(Boolean);
       if (a[1] === 'help'){
-        log('pull [sd|hd|full] [url] â€” sd=320x240 q55 (dÃ©faut, low-latence) Â· hd=640x480 q75 Â· full=1280x720 q80 Â· autofocus continu cÃ´tÃ© tÃ©lÃ©phone', 'c-info');
+        log('pull [sd|hd|full] [url] — sd=320x240 q55 (défaut, low-latence) · hd=640x480 q75 · full=1280x720 q80 · autofocus continu côté téléphone', 'c-info');
       } else {
         var preset = (typeof PRESETS !== 'undefined' && PRESETS[a[1]]) ? a[1] : null;
         var url = (a[1] && a[1].indexOf('http') === 0) ? a.slice(1).join(' ') : null;
         startVideoPull(url, preset);
       }
     } else if (v){
-      // envoi + on affiche la VRAIE rÃ©ponse du rover (pong, ok, err...)
+      // envoi + on affiche la VRAIE réponse du rover (pong, ok, err...)
       api.cmd(v, 2).then(function(r){ if (r) log('< ' + String(r).replace(/\n/g, ' | '), 'c-ok'); });
     }
     if (_devSend) _devSend(c);
   };
-  // ---- clavier ZQSD / A E / flÃ¨ches / ESPACE (signes = DIRS tkinter) ----
+  // ---- clavier ZQSD / A E / flèches / ESPACE (signes = DIRS tkinter) ----
   var DIRS = { z:[100,0,0], s:[-100,0,0], q:[0,-100,0], d:[0,100,0], a:[0,0,-100], e:[0,0,100],
                arrowup:[100,0,0], arrowdown:[-100,0,0], arrowleft:[0,-100,0], arrowright:[0,100,0] };
   var keys = {};
@@ -784,7 +784,7 @@ BRIDGE_JS = r"""
     return false;
   }
   document.addEventListener('keydown', function(e){
-    if (e.repeat) return;              // anti-rebond : Windows rÃ©pÃ¨te ~31 evt/s
+    if (e.repeat) return;              // anti-rebond : Windows répète ~31 evt/s
     var k = e.key.toLowerCase();
     if (k === ' '){ e.preventDefault(); window.fakeStop(); return; }
     if (DIRS[k]){ e.preventDefault(); keys[k] = true; }
@@ -792,9 +792,9 @@ BRIDGE_JS = r"""
   document.addEventListener('keyup', function(e){ var k = e.key.toLowerCase(); if (DIRS[k]) keys[k] = false; });
   window.addEventListener('blur', function(){ keys = {}; stopRush(3); });
   document.addEventListener('visibilitychange', function(){
-    if (document.hidden){ keys = {}; stopRush(3); }   // onglet masquÃ© : plus personne ne pilote -> stop
+    if (document.hidden){ keys = {}; stopRush(3); }   // onglet masqué : plus personne ne pilote -> stop
   });
-  // ---- move Ã  20 Hz, uniquement si connectÃ© ----
+  // ---- move à 20 Hz, uniquement si connecté ----
   var wasMoving = false;
   setInterval(function(){
     if (typeof S === 'undefined') return;
@@ -808,8 +808,8 @@ BRIDGE_JS = r"""
   // ---- slider vitesse ----
   var sp = document.getElementById('speed');
   if (sp) sp.addEventListener('input', function(){ astra.send('speed ' + sp.value); });
-  // ---- odo / dist / scan rÃ©els (dÃ©sactivÃ©s pendant un mouvement : le budget
-  //      rate-limit du firmware est rÃ©servÃ© aux move/stop, ~20 cmd/s) ----
+  // ---- odo / dist / scan réels (désactivés pendant un mouvement : le budget
+  //      rate-limit du firmware est réservé aux move/stop, ~20 cmd/s) ----
   setInterval(function(){
     if (typeof S === 'undefined' || !astra.live) return;
     if (driveActive()) return;
@@ -825,10 +825,10 @@ BRIDGE_JS = r"""
       if (mt) S.cap = ((parseFloat(mt[1]) % 360) + 360) % 360;
     });
   }, 500);
-  // ---- type de lien vers le tÃ©lÃ©phone (direct / relais DERP), pour le HUD ----
-  // Voyant HONNÃŠTE : on choisit le peer qui correspond au ROVER (IP du profil
+  // ---- type de lien vers le téléphone (direct / relais DERP), pour le HUD ----
+  // Voyant HONNÊTE : on choisit le peer qui correspond au ROVER (IP du profil
   // actif, ou HostName contenant 'rover'), pas le premier peer venu (peers[0]
-  // pouvait Ãªtre n'importe quelle machine du tailnet).
+  // pouvait être n'importe quelle machine du tailnet).
   if (window.astra) astra.link = null;
   var roverHost = null;
   try { api.default_host().then(function(h){ roverHost = String(h || '').trim(); }).catch(function(){}); } catch(e){}
@@ -846,15 +846,15 @@ BRIDGE_JS = r"""
         if (roverHost && addrs.indexOf(roverHost) >= 0) p = x;          // IP du rover (profil actif)
         else if (nm.indexOf('rover') >= 0) p = x;                       // HostName ~ 'rover'
       });
-      if (!p){ list.forEach(function(x){ if (x && x.online && !p) p = x; }); }   // fallback honnÃªte : peer en ligne
-      if (!p){ astra.link = { txt: 'tÃ©lÃ©phone hors ligne', direct: false }; return; }
+      if (!p){ list.forEach(function(x){ if (x && x.online && !p) p = x; }); }   // fallback honnête : peer en ligne
+      if (!p){ astra.link = { txt: 'téléphone hors ligne', direct: false }; return; }
       if (p.direct) astra.link = { txt: 'direct' + (p.curaddr ? ' ' + p.curaddr : ''), direct: true };
       else astra.link = { txt: 'relai DERP "' + (p.relay || '?') + '"', direct: false };
     }).catch(function(){});
   }
   setTimeout(refreshLink, 1500);
   setInterval(refreshLink, 5000);
-  // ---- HUD vidÃ©o (au-dessus du flux live) : fps rÃ©el, REC/LIVE, source MJPEG, lien, croix rouge si obstacle < 25 cm ----
+  // ---- HUD vidéo (au-dessus du flux live) : fps réel, REC/LIVE, source MJPEG, lien, croix rouge si obstacle < 25 cm ----
   setInterval(function(){
     if (typeof S === 'undefined' || !window.astra) return;
     S.fps = astra.video ? (VP.frames || 0) : null; VP.frames = 0;
@@ -862,12 +862,12 @@ BRIDGE_JS = r"""
     var hud = document.getElementById('hud'); if (!hud) return;
     hud.style.zIndex = 2;
     var tr = hud.querySelector('.tr');
-    if (tr){ tr.textContent = astra.video ? 'â— LIVE' : 'â—‹ NO SIGNAL'; tr.style.color = astra.video ? 'var(--danger)' : 'var(--dim)'; }
+    if (tr){ tr.textContent = astra.video ? '● LIVE' : '○ NO SIGNAL'; tr.style.color = astra.video ? 'var(--danger)' : 'var(--dim)'; }
     var tl = hud.querySelector('.tl');
     if (tl && tl.childNodes.length >= 3){
-      tl.childNodes[0].textContent = (astra.video ? 'â— REC ' : 'â—‹ REC ');
+      tl.childNodes[0].textContent = (astra.video ? '● REC ' : '○ REC ');
       var linkTxt = (astra.link ? astra.link.txt : 'lien ?');
-      tl.childNodes[2].textContent = ' fps Â· MJPEG ' + (VP.mode === 'push' ? 'push :9090' : 'pull ' + (VP.pullHost || ':8081')) + ' Â· ðŸ”— ' + linkTxt;
+      tl.childNodes[2].textContent = ' fps · MJPEG ' + (VP.mode === 'push' ? 'push :9090' : 'pull ' + (VP.pullHost || ':8081')) + ' · 🔗 ' + linkTxt;
       tl.style.color = (astra.link && astra.link.direct) ? 'var(--ok)' : (astra.link ? 'var(--warn, #FACC15)' : 'var(--ok)');
     }
     var cr = hud.querySelector('.cross');
@@ -895,7 +895,7 @@ BRIDGE_JS = r"""
     });
   }, 3000);
 
-  // ---- radar : 3 modes â€” pas de pont = dÃ©mo ; pont non live = grille seule ; live = vrais points ----
+  // ---- radar : 3 modes — pas de pont = démo ; pont non live = grille seule ; live = vrais points ----
   function radarBase(x, w, h){
     var cx = w/2, cy = h - 12, R = Math.min(w/2 - 10, h - 26);
     x.fillStyle = '#05080C'; x.fillRect(0, 0, w, h);
@@ -911,12 +911,12 @@ BRIDGE_JS = r"""
   var _drawRadar = window.drawRadar;
   window.drawRadar = function(){
     var c = document.getElementById('radar'); if (!c || !c.width) return;
-    if (!window.astra){ if (_drawRadar) _drawRadar(); return; }          // pur dÃ©mo file://
+    if (!window.astra){ if (_drawRadar) _drawRadar(); return; }          // pur démo file://
     var x = c.getContext('2d'), w = c.width, h = c.height;
     var g = radarBase(x, w, h), cx = g[0], cy = g[1], R = g[2];
     if (!astra.live){
       x.fillStyle = '#9CA3AF'; x.font = '11px monospace';
-      x.fillText('â€” en attente de connexion au rover â€”', 8, 14);
+      x.fillText('— en attente de connexion au rover —', 8, 14);
       return;
     }
     S.sweep += 0.08;
@@ -936,10 +936,10 @@ BRIDGE_JS = r"""
     if (!pts.length) minD = S.dist;
     x.fillStyle = minD < 25 ? '#F87171' : minD < 40 ? '#FACC15' : '#4ADE80';
     x.font = 'bold 13px monospace';
-    x.fillText(pts.length ? ('scan ' + pts.length + ' pts Â· min ' + minD + ' cm') : ('dist ' + S.dist + ' cm'), 8, 14);
+    x.fillText(pts.length ? ('scan ' + pts.length + ' pts · min ' + minD + ' cm') : ('dist ' + S.dist + ' cm'), 8, 14);
   };
 
-  // ---- carte : pas de pont = dÃ©mo ; pont non live = grille seule ; live = pose rÃ©elle ----
+  // ---- carte : pas de pont = démo ; pont non live = grille seule ; live = pose réelle ----
   var _drawMap = window.drawMap;
   window.drawMap = function(c, big){
     if (!window.astra){ if (_drawMap) _drawMap(c, big); return; }
@@ -950,14 +950,14 @@ BRIDGE_JS = r"""
     for (var gx = 0; gx < w; gx += 36){ x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, h); x.stroke(); }
     for (var gy = 0; gy < h; gy += 36){ x.beginPath(); x.moveTo(0, gy); x.lineTo(w, gy); x.stroke(); }
     var cx = w/2, cy = h/2, sc = big ? 26 : 40;
-    x.fillStyle = '#FACC15'; x.font = '16px sans-serif'; x.fillText('â˜…', cx - 60, cy + 50);
+    x.fillStyle = '#FACC15'; x.font = '16px sans-serif'; x.fillText('★', cx - 60, cy + 50);
     x.fillStyle = '#9CA3AF'; x.font = '9px monospace'; x.fillText('BASE', cx - 66, cy + 62);
     if (!astra.live){
       x.fillStyle = '#9CA3AF'; x.font = '12px monospace';
-      x.fillText('â€” en attente de connexion au rover â€”', 12, 20);
+      x.fillText('— en attente de connexion au rover —', 12, 20);
       return;
     }
-    // live : trajectoire rÃ©elle + rover rÃ©el (S.x/S.y/S.cap mis Ã  jour par odo)
+    // live : trajectoire réelle + rover réel (S.x/S.y/S.cap mis à jour par odo)
     x.strokeStyle = 'rgba(56,189,248,0.7)'; x.lineWidth = 2; x.beginPath();
     (typeof trail !== 'undefined' ? trail : []).forEach(function(p, i){
       var px = cx + p.x * sc, py = cy - p.y * sc;
@@ -971,7 +971,7 @@ BRIDGE_JS = r"""
     x.restore();
   };
 
-  // ---- vidÃ©o : pas de pont = dÃ©mo ; pont sans flux = NO SIGNAL ; flux = <img> rÃ©el ----
+  // ---- vidéo : pas de pont = démo ; pont sans flux = NO SIGNAL ; flux = <img> réel ----
   var _drawVideo = window.drawVideo;
   window.drawVideo = function(){
     if (!window.astra){ if (_drawVideo) _drawVideo(); return; }
@@ -982,10 +982,10 @@ BRIDGE_JS = r"""
     x.fillStyle = '#F87171'; x.font = 'bold 15px monospace'; x.textAlign = 'center';
     x.fillText('NO SIGNAL', c.width / 2, c.height / 2 - 8);
     x.fillStyle = '#9CA3AF'; x.font = '11px monospace';
-    x.fillText('push vidÃ©o depuis le tÃ©lÃ©phone, ou "video" dans l\'onglet Dev/Test', c.width / 2, c.height / 2 + 14);
+    x.fillText('push vidéo depuis le téléphone, ou "video" dans l\'onglet Dev/Test', c.width / 2, c.height / 2 + 14);
     x.textAlign = 'left';
   };
-  // ---- vidÃ©o live : pompe de frames (fetch -> blob -> <img>) ; push (:9090) ou pull (MJPEG tÃ©lÃ©phone) ----
+  // ---- vidéo live : pompe de frames (fetch -> blob -> <img>) ; push (:9090) ou pull (MJPEG téléphone) ----
   var VP = { img: null, mode: null, timer: null, abort: null, seq: -1, lastSeqT: 0, misses: 0, userStopped: false, frames: 0, pullHost: '', lastFrameT: 0, cands: null, candIdx: 0, lastPullUrl: '', gen: 0 };
   function vpImg(){
     if (VP.img && document.getElementById('astra-vid')) return VP.img;
@@ -993,14 +993,14 @@ BRIDGE_JS = r"""
     img.style.cssText = 'position:absolute;inset:6px;width:calc(100% - 12px);height:calc(100% - 12px);object-fit:cover;border-radius:8px;z-index:1;background:#05080C';
     var panel = document.querySelector('.video-wrap .panel');
     if (panel) panel.appendChild(img);
-    var hud0 = document.getElementById('hud'); if (hud0) hud0.style.zIndex = 2;   // HUD au-dessus de la vidÃ©o live
+    var hud0 = document.getElementById('hud'); if (hud0) hud0.style.zIndex = 2;   // HUD au-dessus de la vidéo live
     VP.img = img; return img;
   }
   function vpShow(blob){
     var img = vpImg();
     var u = URL.createObjectURL(blob);
     if (img.dataset.url){ try { URL.revokeObjectURL(img.dataset.url); } catch(e){} }
-    img.dataset.url = u; img.src = u;   // chaque frame reÃ§ue remplace la prÃ©cÃ©dente : image toujours animÃ©e
+    img.dataset.url = u; img.src = u;   // chaque frame reçue remplace la précédente : image toujours animée
     VP.frames++;
     VP.lastFrameT = Date.now();
   }
@@ -1020,8 +1020,8 @@ BRIDGE_JS = r"""
     if (window.astra) astra.video = false;
   }
   var PRESETS = { sd: 'w=320&h=240&q=55', hd: 'w=640&h=480&q=75', full: 'w=1280&h=720&q=80',
-                 relayhd: 'w=640&h=480&q=70&fps=12', relaysd: 'w=480&h=270&q=60&fps=8' };   // relais DERP : qualitÃ©/fps rÃ©duits = moins de freeze
-  // adresses candidates du tÃ©lÃ©phone : CurAddr (direct, low-latence) d'abord, puis IPs Tailscale, IPv6 entre crochets
+                 relayhd: 'w=640&h=480&q=70&fps=12', relaysd: 'w=480&h=270&q=60&fps=8' };   // relais DERP : qualité/fps réduits = moins de freeze
+  // adresses candidates du téléphone : CurAddr (direct, low-latence) d'abord, puis IPs Tailscale, IPv6 entre crochets
   function phoneCandidates(){
     return api.tailscale().then(function(t){
       var cands = [];
@@ -1039,12 +1039,12 @@ BRIDGE_JS = r"""
           });
         });
       } catch(e){}
-      if (!cands.length) cands.push('http://<IP-TEL-TAILSCALE>:8081/video');
-      // dernier recours : IP LAN connue du tÃ©lÃ©phone (mÃªme WiFi, Tailscale coupÃ©) â€” l'app la affiche dans sa ligne de statut
+      if (!cands.length) cands.push('http://<IP-TAILSCALE>:8081/video');
+      // dernier recours : IP LAN connue du téléphone (même WiFi, Tailscale coupé) — l'app la affiche dans sa ligne de statut
       var lan = 'http://10.32.196.220:8081/video';
       if (cands.indexOf(lan) < 0) cands.push(lan);
       return cands;
-    }).catch(function(){ return ['http://<IP-TEL-TAILSCALE>:8081/video', 'http://10.32.196.220:8081/video']; });
+    }).catch(function(){ return ['http://<IP-TAILSCALE>:8081/video', 'http://10.32.196.220:8081/video']; });
   }
   function startVideoPull(u, preset){
     stopVideo();
@@ -1056,26 +1056,26 @@ BRIDGE_JS = r"""
   }
   function doPullTry(cands, i){
     if (typeof VP === 'undefined' || VP.userStopped) return;
-    if (!cands || i >= cands.length){ stopVideo(); log('PULL impossible sur toutes les adresses essayÃ©es', 'c-err'); return; }
+    if (!cands || i >= cands.length){ stopVideo(); log('PULL impossible sur toutes les adresses essayées', 'c-err'); return; }
     doPull(cands[i], cands, i);
   }
   function pullFail(e){
     var c = VP.cands || [], i = VP.candIdx || 0;
     stopVideo();
     if (i + 1 < c.length){
-      log('PULL ' + (i + 1) + '/' + c.length + ' Ã©chouÃ© (' + e.message + ') -> adresse suivanteâ€¦', 'c-warn');
+      log('PULL ' + (i + 1) + '/' + c.length + ' échoué (' + e.message + ') -> adresse suivante…', 'c-warn');
       setTimeout(function(){ doPullTry(c, i + 1); }, 600);
     } else {
-      log('PULL impossible (' + e.message + ') â€” app tÃ©lÃ©phone au 1er plan ?', 'c-err');
+      log('PULL impossible (' + e.message + ') — app téléphone au 1er plan ?', 'c-err');
     }
   }
   function doPull(u, cands, i){
-    stopVideo();   // tue l'Ã©ventuelle pompe prÃ©cÃ©dente (sinon 2 flux se superposent sur la mÃªme <img>)
-    var gen = (VP.gen = (VP.gen || 0) + 1);   // gÃ©nÃ©ration : toute pompe d'une gÃ©nÃ©ration antÃ©rieure est ignorÃ©e
+    stopVideo();   // tue l'éventuelle pompe précédente (sinon 2 flux se superposent sur la même <img>)
+    var gen = (VP.gen = (VP.gen || 0) + 1);   // génération : toute pompe d'une génération antérieure est ignorée
     astra.video = true; VP.mode = 'pull';
     VP.pullHost = u.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
     VP.cands = cands || [u]; VP.candIdx = i || 0; VP.lastPullUrl = u;
-    log('video PULL <- ' + u + ' (app tÃ©lÃ©phone au 1er plan)', 'c-ok');
+    log('video PULL <- ' + u + ' (app téléphone au 1er plan)', 'c-ok');
     VP.abort = new AbortController();
     fetch(u, { signal: VP.abort.signal, cache: 'no-store' }).then(function(r){
       if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
@@ -1085,7 +1085,7 @@ BRIDGE_JS = r"""
       (function pump(){
         reader.read().then(function(d){
           if (VP.mode !== 'pull' || VP.gen !== gen) return;   // pompe morte (reconnexion) : on ignore
-          if (d.done) throw new Error('stream fermÃ© par le tÃ©lÃ©phone');
+          if (d.done) throw new Error('stream fermé par le téléphone');
           var nb = new Uint8Array(buf.length + d.value.length);
           nb.set(buf, 0); nb.set(d.value, buf.length); buf = nb;
           for (;;){
@@ -1108,13 +1108,13 @@ BRIDGE_JS = r"""
       pullFail(e);
     });
   }
-  // watchdog anti-stall : seuil ADAPTATIF â€” 4 s en lien direct, 10 s en relais DERP (test longue durÃ©e : relais stable mais jitter ~400 ms, ne jamais couper avant 10 s)
+  // watchdog anti-stall : seuil ADAPTATIF — 4 s en lien direct, 10 s en relais DERP (test longue durée : relais stable mais jitter ~400 ms, ne jamais couper avant 10 s)
   setInterval(function(){
     if (!window.astra || !astra.video || VP.mode !== 'pull' || !VP.lastFrameT) return;
     var th = (astra.link && astra.link.direct) ? 4000 : 10000;
     var stale = Date.now() - VP.lastFrameT;
     if (stale > th){
-      log('stream PULL stallÃ© depuis ' + Math.round(stale / 1000) + ' s (seuil ' + (th / 1000) + ' s ' + ((astra.link && astra.link.direct) ? 'direct' : 'relais') + ') -> reconnexion', 'c-warn');
+      log('stream PULL stallé depuis ' + Math.round(stale / 1000) + ' s (seuil ' + (th / 1000) + ' s ' + ((astra.link && astra.link.direct) ? 'direct' : 'relais') + ') -> reconnexion', 'c-warn');
       var c = (VP.cands && VP.cands.length) ? VP.cands : [VP.lastPullUrl];
       doPullTry(c, ((VP.candIdx || 0) + 1) % c.length);
     }
@@ -1123,7 +1123,7 @@ BRIDGE_JS = r"""
     stopVideo();
     VP.userStopped = false;
     astra.video = true; VP.mode = 'push'; VP.seq = -1; VP.lastSeqT = Date.now(); VP.misses = 0;
-    log('video PUSH <- /frame.jpg (Ã©coute :9090)', 'c-ok');
+    log('video PUSH <- /frame.jpg (écoute :9090)', 'c-ok');
     VP.timer = setInterval(function(){
       if (VP.mode !== 'push') return;
       fetch('/frame.jpg?_=' + Date.now(), { cache: 'no-store' }).then(function(r){
@@ -1140,12 +1140,12 @@ BRIDGE_JS = r"""
           vpShow(b);
           if (seq >= 0 && seq !== VP.seq){ VP.seq = seq; VP.lastSeqT = Date.now(); }
           else if (VP.seq >= 0 && Date.now() - VP.lastSeqT > 2500){
-            log('frame push pÃ©rimÃ©e (seq inchangÃ© depuis 2,5 s) -> bascule auto PULL', 'c-warn');
+            log('frame push périmée (seq inchangé depuis 2,5 s) -> bascule auto PULL', 'c-warn');
             startVideoPull();
           }
         });
       }).catch(function(){});
-    }, 66);   // poll push Ã  ~15 Hz pour limiter la latence d'affichage
+    }, 66);   // poll push à ~15 Hz pour limiter la latence d'affichage
   }
   function startVideoSmart(){
     fetch('/frame.jpg', { cache: 'no-store' }).then(function(r){
@@ -1154,39 +1154,39 @@ BRIDGE_JS = r"""
       else { log('aucune frame push sur :9090 (HTTP ' + r.status + ') -> PULL direct', 'c-warn'); startVideoPull(); }
     }).catch(function(){ startVideoPull(); });
   }
-  // ---- le bouton FPV du cockpit dÃ©marre aussi le flux vidÃ©o s'il est absent ----
+  // ---- le bouton FPV du cockpit démarre aussi le flux vidéo s'il est absent ----
   var _tfpv = document.getElementById('tgl-fpv');
   if (_tfpv) _tfpv.addEventListener('click', function(){ if (window.astra && !astra.video) startVideoSmart(); });
 
-  // ---- connexion auto + status 1 Hz (source de vÃ©ritÃ©) ----
+  // ---- connexion auto + status 1 Hz (source de vérité) ----
   api.default_host().then(function(host){
     if (host){
       return api.connect(host, 4242, null).then(function(res){
-        if (res && res.ok){ api.send('telemetry 1'); astra.live = true; log('â— connectÃ© Ã  ' + host + ' (telemetry on)', 'c-ok'); }
-        else log('âš  rover non joignable (' + host + ') : ' + JSON.stringify(res) + ' â€” Ã©tat rÃ©el: DÃ‰CONNECTÃ‰. Dev/Test: "connect <host>"', 'c-warn');
+        if (res && res.ok){ api.send('telemetry 1'); astra.live = true; log('● connecté à ' + host + ' (telemetry on)', 'c-ok'); }
+        else log('⚠ rover non joignable (' + host + ') : ' + JSON.stringify(res) + ' — état réel: DÉCONNECTÉ. Dev/Test: "connect <host>"', 'c-warn');
       });
     }
-    log('âš  aucun profil dans rover_conn.json â€” DÃ‰CONNECTÃ‰. Dev/Test: "connect <host>"', 'c-warn');
+    log('⚠ aucun profil dans rover_conn.json — DÉCONNECTÉ. Dev/Test: "connect <host>"', 'c-warn');
   }).catch(function(e){ log('init err: ' + e, 'c-err'); });
-  // ---- vidÃ©o AUTO au dÃ©marrage : pull full (1280x720 q80) dÃ¨s qu'un peer Tailscale est en ligne ----
+  // ---- vidéo AUTO au démarrage : pull full (1280x720 q80) dès qu'un peer Tailscale est en ligne ----
   var autoVid = { lastLog: '' };
   function autoVideo(){
-    if (typeof VP === 'undefined' || VP.userStopped) return;   // arrÃªt manuel demandÃ© -> on ne relance pas
+    if (typeof VP === 'undefined' || VP.userStopped) return;   // arrêt manuel demandé -> on ne relance pas
     if (!window.astra || astra.video) return;
     api.tailscale().then(function(t){
       var online = false, ip = null, direct = false;
       try { (t.peers || []).forEach(function(p){ if (p.online){ online = true; if (p.direct) direct = true; if (!ip && p.ips && p.ips.length) ip = p.ips[0]; } }); } catch(e){}
       if (!online) return;
-      var preset = direct ? 'full' : 'relaysd';   // direct = full 1280x720 ; relais DERP = 480x270 q60 @8fps (stabilitÃ©, testÃ© stable Ã  11 fps en sd)
-      if (autoVid.lastLog !== 'try'){ autoVid.lastLog = 'try'; log('â–¶ dÃ©marrage auto : pull ' + preset + ' vers ' + (ip || '?') + ':8081 â€¦', 'c-info'); }
+      var preset = direct ? 'full' : 'relaysd';   // direct = full 1280x720 ; relais DERP = 480x270 q60 @8fps (stabilité, testé stable à 11 fps en sd)
+      if (autoVid.lastLog !== 'try'){ autoVid.lastLog = 'try'; log('▶ démarrage auto : pull ' + preset + ' vers ' + (ip || '?') + ':8081 …', 'c-info'); }
       startVideoPull(null, preset);
     }).catch(function(){});
   }
-  setTimeout(autoVideo, 800);      // laisse le pont s'initialiser (PRESETS/VP assignÃ©s)
-  setInterval(autoVideo, 10000);   // rÃ©essaie toutes les 10 s tant qu'aucune vidÃ©o n'est active
+  setTimeout(autoVideo, 800);      // laisse le pont s'initialiser (PRESETS/VP assignés)
+  setInterval(autoVideo, 10000);   // réessaie toutes les 10 s tant qu'aucune vidéo n'est active
   setInterval(function(){
     if (typeof S === 'undefined') return;
-    if (driveActive()) return;         // en mouvement : pas de poll status (budget cmd/s rÃ©servÃ© move/stop)
+    if (driveActive()) return;         // en mouvement : pas de poll status (budget cmd/s réservé move/stop)
     api.status().then(function(txt){
       var st = null; try { st = JSON.parse(txt); } catch(e){}
       var alive = !!(st && st.alive);
@@ -1198,14 +1198,14 @@ BRIDGE_JS = r"""
         if (typeof st.temp_c === 'number') S.temp = st.temp_c;
       }
       var cs = document.getElementById('conn-state');
-      if (cs){ cs.textContent = alive ? 'CONNECTÃ‰' : 'DÃ‰CONNECTÃ‰ âš '; cs.style.color = alive ? '' : 'var(--danger)'; }
+      if (cs){ cs.textContent = alive ? 'CONNECTÉ' : 'DÉCONNECTÉ ⚠'; cs.style.color = alive ? '' : 'var(--danger)'; }
       var cd = document.getElementById('conn-dot');
       if (cd){ cd.style.background = alive ? 'var(--ok)' : 'var(--danger)'; cd.style.boxShadow = alive ? '0 0 6px var(--ok)' : '0 0 6px var(--danger)'; }
       var bc = document.getElementById('btn-conn');
-      if (bc) bc.textContent = alive ? 'â» DÃ©connecter' : 'ðŸ”Œ Connecter';
+      if (bc) bc.textContent = alive ? '⏻ Déconnecter' : '🔌 Connecter';
     }).catch(function(){ astra.live = false; });
   }, 1000);
-  // ---- RTT rÃ©el ping/pong (1 Hz) ----
+  // ---- RTT réel ping/pong (1 Hz) ----
   setInterval(function(){
     api.ping().then(function(ms){
       var h = document.getElementById('h-rtt');
@@ -1214,8 +1214,8 @@ BRIDGE_JS = r"""
     }).catch(function(){});
   }, 1000);
   } catch(e){
-    document.title = 'ðŸ›°ï¸ ASTRA-ROVER â€” PONT ERREUR';
-    console.error('[astra] injection a plantÃ©:', e);
+    document.title = '🛰️ ASTRA-ROVER — PONT ERREUR';
+    console.error('[astra] injection a planté:', e);
     if (window.pushLogText) pushLogText('PONT ERREUR: ' + e, 'c-err');
   }
 })();
@@ -1223,12 +1223,12 @@ BRIDGE_JS = r"""
 
 
 def _lancer_webview(bridge, html, debug):
-    """Mode embarquÃ© PyWebView. True si OK, False si plantage (bug WebView2 connu) -> fallback serveur."""
+    """Mode embarqué PyWebView. True si OK, False si plantage (bug WebView2 connu) -> fallback serveur."""
     webview = _ensure_pywebview()
     if webview is None:
         return False
     try:
-        window = webview.create_window('Astra-Rover â€” Command Deck (web v2)',
+        window = webview.create_window('Astra-Rover — Command Deck (web v2)',
                                         html=sanitize_page(html), width=1520, height=920, js_api=bridge)
         bridge.window = window
 
@@ -1246,7 +1246,7 @@ def _lancer_webview(bridge, html, debug):
         webview.start(debug=debug)
         return True
     except Exception:
-        print('[rover_webui] webview plante (bug WebView2 connu ?) â€” fallback serveur+navigateur.')
+        print('[rover_webui] webview plante (bug WebView2 connu ?) — fallback serveur+navigateur.')
         traceback.print_exc()
         return False
 
@@ -1279,8 +1279,8 @@ def lancer_webui(html_path=None, debug=False, port=None, mode='auto'):
             return None
         # sinon fallback automatique : serveur + navigateur
     httpd, url = lancer_serveur(bridge, html_path, port=port, ouvrir=True)
-    if httpd is None:            # une instance Ã  jour tournait dÃ©jÃ  : rien Ã  lancer
-        print('[rover_webui] rÃ©utilisation de %s â€” ce processus se termine.' % url)
+    if httpd is None:            # une instance à jour tournait déjà : rien à lancer
+        print('[rover_webui] réutilisation de %s — ce processus se termine.' % url)
         return None
     print('[rover_webui] Interface prete : %s   (Ctrl+C pour arreter)' % url)
     try:
@@ -1289,12 +1289,9 @@ def lancer_webui(html_path=None, debug=False, port=None, mode='auto'):
     except KeyboardInterrupt:
         print('\n[rover_webui] arret demande.')
         httpd.shutdown()
-<<<<<<< Updated upstream
-=======
     return httpd
 
 
 if __name__ == '__main__':
     mode = 'webview' if '--webview' in sys.argv else 'auto'
     lancer_webui(debug='--debug' in sys.argv, mode=mode)
->>>>>>> Stashed changes

@@ -334,12 +334,28 @@ class Bridge:
 def _auto_connect(bridge, delai=1.0):
     try:
         time.sleep(delai)
-        host = bridge.default_host()
+        # Profil ACTIF de rover_conn.json (memorise par le profil 'ble' : pont BLE
+        # 127.0.0.1:14243). L'ancienne version prenait le PREMIER profil non vide
+        # ('local' = hotspot WiFi du telephone, mort en mode 100% BLE) et le port
+        # par defaut 4242 : la connexion auto echouait systematiquement.
+        cfg = rover_conn.charger()
+        nom = cfg.get('actif') or ''
+        host, port = rover_conn.resoudre(cfg, nom)
+        if not host:
+            host = bridge.default_host()
+            port = PORT
         if not host:
             print('[rover_webui] aucun profil dans rover_conn.json — connexion manuelle: /api/connect?host=...')
             return
-        res = bridge.connect(host, PORT, None)
-        print('[rover_webui] connexion auto -> %s : %s' % (host, res))
+        # retries : le relais PC / le service Android / le rover peuvent demarrer
+        # APRES le webui. On force la connexion BLE jusqu'a ce que le pont reponde.
+        for tentative in range(1, 31):
+            res = bridge.connect(host, int(port or PORT), None)
+            print('[rover_webui] connexion auto (%d/30) %s:%s -> %s' % (tentative, host, port, res))
+            if res.get('ok'):
+                return
+            time.sleep(5.0)
+        print('[rover_webui] connexion auto abandonnee apres 30 essais — manuel: /api/connect?host=%s&port=%s' % (host, port))
     except Exception:
         print('[rover_webui] auto_connect a planté :')
         traceback.print_exc()
@@ -485,7 +501,9 @@ def make_handler(bridge, html_path):
                     self._json({'ok': bridge.start_video(int(q.get('port', ['9090'])[0]))})
                 elif p == '/frame.jpg':
                     f = bridge.latest_frame()
-                    if f is None:
+                    # ne servir QUE des JPEG complets (SOI FFD8 ... EOI FFD9) : une frame
+                    # partielle servie au navigateur s'affiche verte/violette -> 204 sinon
+                    if f is None or len(f) < 4 or f[:2] != b'\xff\xd8' or f[-2:] != b'\xff\xd9':
                         self.send_response(204)
                         self.end_headers()
                         return
@@ -990,6 +1008,7 @@ BRIDGE_JS = r"""
   function vpImg(){
     if (VP.img && document.getElementById('astra-vid')) return VP.img;
     var img = document.createElement('img'); img.id = 'astra-vid';
+    img.onerror = function(){ VP.errs = (VP.errs || 0) + 1; };   // frame non décodable : on garde l'affichage courant, la suivante remplacera
     img.style.cssText = 'position:absolute;inset:6px;width:calc(100% - 12px);height:calc(100% - 12px);object-fit:cover;border-radius:8px;z-index:1;background:#05080C';
     var panel = document.querySelector('.video-wrap .panel');
     if (panel) panel.appendChild(img);
@@ -999,8 +1018,9 @@ BRIDGE_JS = r"""
   function vpShow(blob){
     var img = vpImg();
     var u = URL.createObjectURL(blob);
-    if (img.dataset.url){ try { URL.revokeObjectURL(img.dataset.url); } catch(e){} }
+    var old = img.dataset.url || null;
     img.dataset.url = u; img.src = u;   // chaque frame reçue remplace la précédente : image toujours animée
+    if (old){ try { URL.revokeObjectURL(old); } catch(e){} }   // révoque l'ANCIEN blob APRES avoir posé le nouveau src (sinon course revoke/decode)
     VP.frames++;
     VP.lastFrameT = Date.now();
   }
@@ -1009,6 +1029,35 @@ BRIDGE_JS = r"""
       var ok = true;
       for (var k = 0; k < pat.length; k++){ if (buf[i + k] !== pat[k]){ ok = false; break; } }
       if (ok) return i;
+    }
+    return -1;
+  }
+  // Walk des marqueurs JPEG depuis le SOI en i : indice de fin (exclusif) du VRAI EOI, ou -1 si
+  // frame incomplète. Immune aux FFD9 embarqués avant le vrai EOI (miniature EXIF, tables DQT/DHT)
+  // : l'ancien code coupait au 1er FFD9 trouvé -> frame tronquée servie -> affichage vert/violet.
+  function vpJpegEnd(b, i){
+    var p = i + 2, n = b.length;
+    while (p + 1 < n){
+      if (b[p] !== 0xFF){ p++; continue; }
+      var m = b[p + 1];
+      if (m === 0xFF){ p++; continue; }
+      if (m === 0x00 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)){ p += 2; continue; }   // stuffing FF00 / TEM / RST
+      if (m === 0xD8){ p += 2; continue; }                                             // SOI
+      if (m === 0xD9) return p + 2;                                                    // EOI
+      if (p + 4 > n) return -1;
+      if (m === 0xDA){                                                                 // SOS : header (longueur) puis scan entropique
+        p += 2 + ((b[p + 2] << 8) | b[p + 3]);
+        while (p + 1 < n){
+          if (b[p] === 0xFF){
+            var m2 = b[p + 1];
+            if (m2 === 0x00 || (m2 >= 0xD0 && m2 <= 0xD7)){ p += 2; continue; }            // stuffing/RST dans le scan
+            break;                                                                       // vrai marker (EOI, SOS suivant...)
+          }
+          p++;
+        }
+        continue;
+      }
+      p += 2 + ((b[p + 2] << 8) | b[p + 3]);                                           // segment avec longueur
     }
     return -1;
   }
@@ -1091,10 +1140,12 @@ BRIDGE_JS = r"""
           for (;;){
             var i = vpIdx(buf, SOI, 0);
             if (i < 0){ buf = buf.slice(-1); break; }
-            var j = vpIdx(buf, EOI, i + 2);
-            if (j < 0) break;
-            vpShow(new Blob([buf.slice(i, j + 2)], { type: 'image/jpeg' }));
-            buf = buf.slice(j + 2);
+            var e = vpJpegEnd(buf, i);   // vrai EOI via walk des marqueurs (pas le 1er FFD9 venu)
+            if (e < 0){ if (i > 0) buf = buf.slice(i); break; }   // frame incomplète : attendre la suite (buffer élagué depuis le SOI)
+            var fr = buf.slice(i, e);
+            if (fr.length >= 4 && fr[fr.length - 2] === 0xFF && fr[fr.length - 1] === 0xD9) vpShow(new Blob([fr], { type: 'image/jpeg' }));
+            // sinon frame invalide -> on la saute, l'image précédente reste affichée (fallback)
+            buf = buf.slice(e);
           }
           if (buf.length > 4000000) buf = buf.slice(-2000000);
           pump();

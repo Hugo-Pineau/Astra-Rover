@@ -1,4 +1,4 @@
-// httpd_min.c â€” mini serveur HTTP (port 8080) en raw lwIP, un client a la fois.
+// httpd_min.c — mini serveur HTTP (port 8080) en raw lwIP, un client a la fois.
 //
 // REGLES lwIP (identiques a net.c, ne pas violer) :
 //  - JAMAIS de tcp_write/tcp_output dans un callback lwIP : la reponse est empilee
@@ -86,7 +86,7 @@ static void http_respond_json(int code, const char *reason, const char *json) {
 // ----------------------------- parsing ---------------------------------------
 // token=<cfg.rover_token> present dans la query string (valeur terminee par & ou fin)
 static bool query_has_token(const char *q) {
-    const char *t = cfg.rover_token;   // token effectif (persistÃ©, "settoken")
+    const char *t = cfg.rover_token;   // token effectif (persisté, "settoken")
     const char *p = strstr(q, "token=");
     if (!p) return false;
     p += 6;
@@ -158,7 +158,7 @@ static void page_index(void) {
 
 static void page_help(void) {
     static const char *h =
-        "Astra Rover â€” commandes\n"
+        "Astra Rover — commandes\n"
         "\n"
         "HTTP port 8080 (?token=<ROVER_TOKEN> obligatoire sur chaque requete, 403 sinon) :\n"
         "  GET /                  page de pilotage (form move/stop/speed)\n"
@@ -388,7 +388,7 @@ void httpd_min_reset(void) {
     if (http_srv) {
         struct tcp_pcb *p = http_srv;
         http_srv = NULL;
-        if (tcp_close(p) != ERR_OK) tcp_abort(p);   // sinon port 8080 reste bindÃ©
+        if (tcp_close(p) != ERR_OK) tcp_abort(p);   // sinon port 8080 reste bindé
     }
 }
 

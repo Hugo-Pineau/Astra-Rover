@@ -1,4 +1,4 @@
-// tests/mock/hardware/flash.h â€” mock host : flash simulee (lecture seule suffit).
+// tests/mock/hardware/flash.h — mock host : flash simulee (lecture seule suffit).
 #pragma once
 #include <stdint.h>
 #include <stddef.h>

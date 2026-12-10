@@ -1,1 +1,1349 @@
-[object Object]
+// ============================================================================
+//  ROVER ASTRA â€” firmware C (pico-sdk) â€” base du code futur
+//  Rover: Raspberry Pi Pico W (RP2040) + driver moteurs Yahboom 0x26 (I2C0)
+//         + IMU MPU-6050 0x68 (I2C1) + SRF05 (GP16/GP17) + servo SG90 (GP22)
+//
+//  Architecture dual-core :
+//    core1 : boucle moteurs 100 Hz (I2C, anti-patinage, encodeurs) â€” jamais bloquee
+//    core0 : WiFi STA (retry, WPA2 force, power-save OFF, reconnexion auto)
+//            + fallback AP "RoverAP" + serveur TCP 4242 (API raw lwIP, mode poll)
+//            + watchdog 8 s + securite : ARRET moteurs a la perte du client
+//              + dead man switch 3 s
+//
+//  Note lwIP : avec pico_cyw43_arch_lwip_poll le SDK 2.x exige NO_SYS=1, et
+//  lwIP 2.2 ne fournit pas l'API socket BSD avec NO_SYS=1 -> on utilise l'API
+//  raw (lwip/tcp.h). Toutes les callbacks tournent sur core0 via cyw43_arch_poll().
+//
+//  Protocole texte '\n' (port 4242) :
+//    ping            -> pong
+//    stop            -> consigne 0 (canaux I2C a 0 immediatement)
+//    move vx vy w    -> consigne mecanum [-900..900]
+//    imu             -> imu ax ay az temp gx gy gz
+//    dist            -> dist <mm> (encodeurs, millimetres entiers)
+//    scan            -> 19x "pt <angle> <dist_cm|None>" + scan_end  (bloquant core0)
+//    scan_start/stop -> scan continu non bloquant : scan_begin/pt.../scan_end
+//    go <m>          -> avance de m metres (encodeurs), reponse go_end <mm>
+//    reboot          -> reboot normal (watchdog_reboot)
+//    bootloader      -> passe en BOOTSEL (reset_usb_boot) : flash a distance
+//                       sans bouton physique (lecteur RPI-RP2 apparait sur le PC)
+//    flash <len>     -> OTA par WiFi : repond "ready", recoit <len> octets
+//                       binaires (le .bin), les ecrit en flash (slot B), verifie
+//                       le CRC32, repond "ok <crc>" ; puis "reboot" applique
+//                       l'OTA au boot (backup A->BK, copie B->A, reboot)
+//
+//  Build : cmake -G Ninja -B build -DPICO_BOARD=pico_w -DPICO_SDK_PATH=...
+//          ninja -C build rover_fw.elf  puis objcopy -> .bin -> .uf2 (BOOTSEL)
+// ============================================================================
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <math.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+#include "pico/stdlib.h"
+#include "pico/multicore.h"
+#include "pico/bootrom.h"
+#include "pico/cyw43_arch.h"
+
+// Flag pose par le driver PIO (cyw43_bus_pio_spi.c) quand une trame SPI est
+// abandonnee sur timeout : le bus SDPCM est alors desynchronise (STALL infini).
+extern volatile bool cyw43_pio_fatal;
+// Compteur de bus errors CYW43 (cyw43_ll.c, BUS_OVERFLOW_UNDERFLOW)
+extern volatile uint32_t cyw43_bus_error_count;
+#include "hardware/i2c.h"
+#include "hardware/pwm.h"
+#include "hardware/watchdog.h"
+#include "hardware/timer.h"
+#include "hardware/flash.h"
+#include "hardware/sync.h"
+#include "pico/mutex.h"
+#include "lwip/tcp.h"
+#include "lwip/pbuf.h"
+#include "lwip/netif.h"
+
+// ----------------------------- config ----------------------------------------
+// Reseau cible : box SFR_3AF8 (2,4 GHz). Fallback : ancien hotspot PC "RoverPC".
+static const char *WIFI_SSIDS[] = { "SFR_3AF8", "RoverPC" };
+#define WIFI_NB_SSID    (sizeof(WIFI_SSIDS) / sizeof(WIFI_SSIDS[0]))
+static int wifi_ssid_idx = 0;
+#define WIFI_PASS       "***REMOVED***"
+#define AP_SSID         "RoverAP"
+#define AP_PASS         "***REMOVED***"
+#define TCP_PORT        4242
+#define VMAX            900
+#define VMAX_CANAL      1000
+
+#define I2C_MOT         i2c0
+#define PIN_SDA_MOT     4
+#define PIN_SCL_MOT     5
+#define ADR_MOT         0x26
+#define REG_RAZ_ENC     0x0A
+#define REG_ENC_H       0x20   // +2*i : 2 octets poids fort
+#define REG_ENC_L       0x21   // +2*i : 2 octets poids faible
+
+#define I2C_IMU         i2c1
+#define PIN_SDA_IMU     6
+#define PIN_SCL_IMU     7
+#define ADR_IMU         0x68
+
+#define PIN_TRIG        16
+#define PIN_ECHO        17
+#define PIN_SERVO       22
+
+#define IMP_PAR_TOUR    (45*13)
+#define DIAM_ROUE_M     0.068f
+#define CLIENT_IDLE_S   60
+#define DEADMAN_MS      3000
+
+// ----------------------------- LED de statut (Pico W) -------------------------
+// LED verte de la Pico W = CYW43 WL_GPIO_LED (pilotee via cyw43_arch_gpio_put).
+// Codes de clignotement :
+//   LED_BOOT      boot / OTA appliquee au boot   -> rapide 10 Hz
+//   LED_WIFI_TRY  connexion WiFi en cours         -> lent 1 Hz
+//   LED_WIFI_OK   WiFi STA connecte               -> fixe allumee
+//   LED_AP        mode AP fallback                -> double flash / 2 s
+//   LED_OTA       reception OTA (flash <len>)     -> tres rapide 20 Hz
+//   LED_CLIENT    client TCP connecte             -> fixe + flash court sur chaque commande
+//   LED_ERROR     erreur / watchdog imminent      -> SOS (3 courts, 3 longs)
+enum { LED_OFF=0, LED_BOOT, LED_WIFI_TRY, LED_WIFI_OK, LED_AP, LED_OTA, LED_CLIENT, LED_ERROR };
+static volatile int led_state = LED_BOOT;
+static volatile uint32_t led_flash_until = 0;   // flash court prioritaire (commande recue)
+
+static inline void led_hw(bool on) {
+    cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, on ? 1 : 0);
+}
+
+// A appeler regulierement (boucle core0 serveur_tcp + boucle core1 moteurs)
+static void led_update(void) {
+    uint32_t now = time_us_32();
+    bool on = false;
+    switch (led_state) {
+        case LED_BOOT:     on = (now % 100000) < 50000; break;                                    // 10 Hz
+        case LED_WIFI_TRY: on = (now % 1000000) < 500000; break;                                   // 1 Hz
+        case LED_WIFI_OK:  on = true; break;                                                       // fixe
+        case LED_AP:       { uint32_t p = now % 2000000;
+                             on = (p < 100000) || (p >= 300000 && p < 400000); } break;        // double flash / 2 s
+        case LED_OTA:      on = (now % 50000) < 25000; break;                                      // 20 Hz
+        case LED_CLIENT:   on = true; break;                                                       // fixe
+        case LED_ERROR:    { uint32_t p = now % 1200000;
+                             on = (p<100000)||(p>=200000&&p<300000)||(p>=400000&&p<500000)||
+                                  (p>=700000&&p<800000)||(p>=900000&&p<1000000)||(p>=1100000&&p<1200000); } break; // SOS
+        default: on = false; break;
+    }
+    // flash court prioritaire (commande recue depuis < 100 ms) :
+    if ((int32_t)(now - led_flash_until) < 0) on = !on ? true : on;  // force allume pendant le flash
+    led_hw(on);
+}
+
+// ------------------------- consigne partagee (seqlock) ------------------------
+// core0 ecrit, core1 lit a 100 Hz : seqlock pour eviter de lire un melange.
+static volatile int32_t cons_vx = 0, cons_vy = 0, cons_w = 0;
+static volatile uint32_t cons_seq = 0;
+static volatile uint32_t mot_direct_until = 0;   // commande "mot" directe prioritaire 500 ms
+static volatile int speed_pct = 25;   // % de VMAX applique a move/go (commande "speed <0-100>")
+
+static inline void set_move(int32_t vx, int32_t vy, int32_t w) {
+    int sp = speed_pct; if (sp < 0) sp = 0; if (sp > 100) sp = 100;
+    vx = (int32_t)((int64_t)vx * sp / 100);   // limite de vitesse globale (commande speed)
+    vy = (int32_t)((int64_t)vy * sp / 100);
+    w  = (int32_t)((int64_t)w  * sp / 100);
+    if (vx > VMAX) vx = VMAX; if (vx < -VMAX) vx = -VMAX;
+    if (vy > VMAX) vy = VMAX; if (vy < -VMAX) vy = -VMAX;
+    if (w  > VMAX) w  = VMAX; if (w  < -VMAX) w  = -VMAX;
+    cons_seq++;                          // impair = ecriture en cours
+    __compiler_memory_barrier();
+    cons_vx = vx; cons_vy = vy; cons_w = w;
+    __compiler_memory_barrier();
+    cons_seq++;                          // pair = ecriture terminee
+}
+static inline void get_move(int32_t *vx, int32_t *vy, int32_t *w) {
+    uint32_t s1, s2;
+    int k;
+    for (k = 0; k < 1000; k++) {   // borne : si core0 meurt mid-write, on sort avec la derniere valeur
+        s1 = cons_seq;
+        __compiler_memory_barrier();
+        *vx = cons_vx; *vy = cons_vy; *w = cons_w;
+        __compiler_memory_barrier();
+        s2 = cons_seq;
+        if (s1 == s2 && !(s1 & 1)) return;
+    }
+}
+
+// ----------------------------- moteurs (I2C0) --------------------------------
+// I2C0 est partage entre core0 (commandes) et core1 (boucle 100 Hz) : mutex obligatoire.
+static mutex_t mx_i2c0;
+static int i2c_err_count = 0;
+
+static void moteurs_canaux(int c0, int c1, int c2, int c3) {
+    uint8_t t[9];                    // 1 octet registre 0x06 + 8 octets vitesses (CALIBRAGE.md Â§2)
+    t[0] = 0x06;                     // REG_VITESSE
+    int v[4] = {c0, c1, c2, c3};
+    for (int i = 0; i < 4; i++) {
+        if (v[i] > VMAX_CANAL) v[i] = VMAX_CANAL;
+        if (v[i] < -VMAX_CANAL) v[i] = -VMAX_CANAL;
+        uint16_t u = (uint16_t)(int16_t)v[i];
+        t[1 + 2*i]   = (u >> 8) & 0xFF;   // big-endian
+        t[1 + 2*i+1] = u & 0xFF;
+    }
+    mutex_enter_blocking(&mx_i2c0);
+    int r = i2c_write_timeout_us(I2C_MOT, ADR_MOT, t, 9, false, 15000);
+    if (r < 0) r = i2c_write_timeout_us(I2C_MOT, ADR_MOT, t, 9, false, 15000);  // 1 retry
+    mutex_exit(&mx_i2c0);
+    if (r < 0) {
+        if (++i2c_err_count > 5) {   // bus bloque -> securite : consigne a 0 (non recursif)
+            i2c_err_count = 0;
+            set_move(0, 0, 0);
+        }
+    } else i2c_err_count = 0;
+}
+
+static volatile bool stop_rampe = false;   // core1 remet cur_* a 0 immediatement
+static void moteurs_stop_immediat(void) {
+    mot_direct_until = 0;   // FIX stop : annule la fenetre "mot" (sinon un renvoi de mot re-ecrit la vitesse)
+    stop_rampe = true;
+    set_move(0, 0, 0);
+    moteurs_canaux(0, 0, 0, 0);
+}
+
+// mecanum X (M1..M4 = ar_g, av_g, ar_d, av_d), signes constates sur ce rover (CALIBRAGE.md Â§3/4b) :
+//   avancer (vy+)        = 4 canaux negatifs        {-,-,-,-}
+//   lateral droite (vx+) = {-v,+v,+v,-v}
+//   rotation horaire (w+)= {+v,+v,-v,-v}
+// d'ou la matrice : M1=-vx-vy+w, M2=+vx-vy+w, M3=+vx-vy-w, M4=-vx-vy-w
+static void moteurs_depuis_consigne(int32_t vx, int32_t vy, int32_t w) {
+    // CÃ¢blage rÃ©el observÃ© : M1=avant G, M2=arriÃ¨re G, M3=avant D, M4=arriÃ¨re D
+    // (CALIBRAGE.md disait l'inverse) â†’ swap M1â†”M2 et M3â†”M4 dans la matrice.
+    int c[4] = { vx-vy+w, -vx-vy+w, -vx-vy-w, vx-vy-w };
+    moteurs_canaux(c[0], c[1], c[2], c[3]);
+}
+
+// encodeurs : 4 compteurs 32 bits signes en continu a reg 0x20 -> UNE transaction de 8 octets
+// (atomique, 1/16e du temps). Retourne -1 si le bus KO.
+static int lire_encodeurs(int32_t enc[4]) {
+    uint8_t b[8] = {0};
+    mutex_enter_blocking(&mx_i2c0);
+    int r = i2c_write_timeout_us(I2C_MOT, ADR_MOT, (uint8_t[]){REG_ENC_H}, 1, true, 5000);
+    if (r >= 0) r = i2c_read_timeout_us(I2C_MOT, ADR_MOT, b, 8, false, 15000);
+    mutex_exit(&mx_i2c0);
+    if (r < 0) return -1;
+    // 4 compteurs 16 bits signes big-endian (verifie: 0x20 -> ff f7 = -9)
+    for (int i = 0; i < 4; i++)
+        enc[i] = (int32_t)(int16_t)((b[2*i] << 8) | b[2*i+1]);
+    return 0;
+}
+
+static volatile bool enc_raz = false;   // core1 remet prev_enc a zero apres un raz
+static void raz_encodeurs(void) {
+    uint8_t cmd[2] = { REG_RAZ_ENC, 0xFF };
+    mutex_enter_blocking(&mx_i2c0);
+    i2c_write_timeout_us(I2C_MOT, ADR_MOT, cmd, 2, false, 3000);
+    mutex_exit(&mx_i2c0);
+    enc_raz = true;   // core1 resette prev_enc au prochain tour
+}
+
+// distance = MEDIANE des 4 encodeurs (insensible a une roue qui patine ou un capteur KO).
+// Retourne -1 si le bus I2C est KO.
+static float distance_m(void) {
+    int32_t enc[4];
+    if (lire_encodeurs(enc) < 0) return -1.0f;
+    int32_t t[4]; memcpy(t, enc, sizeof t);
+    for (int a = 0; a < 4; a++) for (int b = a+1; b < 4; b++)
+        if (t[b] < t[a]) { int32_t x = t[a]; t[a] = t[b]; t[b] = x; }
+    float med = (t[1] + t[2]) / 2.0f;
+    return med / IMP_PAR_TOUR * (float)M_PI * DIAM_ROUE_M;
+}
+
+// forward : definis dans la section OTA plus bas
+extern volatile int core1_pause;
+void core1_spin(void);
+
+// ----------------------------- core1 : boucle moteurs 100 Hz ------------------
+#define ANTI_PATINAGE       1
+#define SEUIL_PATINAGE      0.35f
+#define FACTEUR_CORRECTION  0.6f
+
+// Heartbeat : core0 l'incremente a chaque tour de sa boucle ; core1 ne nourrit
+// le watchdog que si le compteur a change depuis moins de 3 s. Ainsi, un core0
+// bloque/mort (HardFault, boucle infinie) provoque un reset watchdog meme si
+// l'ancien flag etait reste a true.
+volatile uint32_t core0_heartbeat = 0;
+
+static void core1_moteurs(void) {
+    int32_t prev_enc[4] = {0,0,0,0};
+    uint32_t prev_t = time_us_32();
+    int32_t cur_vx = 0, cur_vy = 0, cur_w = 0;   // consigne rampee (lissage)
+    while (true) {
+        if (core1_pause) core1_spin();   // dort en RAM pendant une ecriture flash (OTA)
+        // mot direct prioritaire, SAUF si un stop est en attente (stop_rampe)
+        if (!stop_rampe && (int32_t)(mot_direct_until - time_us_32()) > 0) { sleep_us(10000); continue; }
+        // Ne nourrit le watchdog que si core0 est vivant (heartbeat < 3 s) :
+        // si core0 bloque (ex: cyw43_arch_init), le watchdog resettera
+        {
+            static uint32_t dernier_hb = 0;
+            static uint32_t hb_maj = 0;
+            uint32_t hb = core0_heartbeat;
+            if (hb != dernier_hb) { dernier_hb = hb; hb_maj = time_us_32(); }
+            if ((int32_t)(time_us_32() - hb_maj) < 6000000) watchdog_update();   // 6 s : tolerer un blocage de 4 s (wifi_sta_try)
+        }
+        if (stop_rampe) { stop_rampe = false; cur_vx = cur_vy = cur_w = 0; }
+        if (enc_raz) { enc_raz = false; memset(prev_enc, 0, sizeof prev_enc); prev_t = time_us_32(); }
+        int32_t vx, vy, w;
+        get_move(&vx, &vy, &w);
+        // RAMPE : on avance vers la consigne de max 30/tick (100 Hz -> 900 en ~0,3 s)
+        // evite le demarrage a pleine vitesse ("moteurs tres vite")
+        int step = 30;
+        { int sp = speed_pct; if (sp < 100) { step = sp * 30 / 100; if (step < 5) step = 5; } }
+        if (cur_vx < vx) cur_vx += step; else if (cur_vx > vx) cur_vx -= step;
+        if (cur_vy < vy) cur_vy += step; else if (cur_vy > vy) cur_vy -= step;
+        if (cur_w  < w ) cur_w  += step; else if (cur_w  > w ) cur_w  -= step;
+        // mecanum X sur la consigne rampee. CÃ¢blage rÃ©el : M1=av_G, M2=ar_G, M3=av_D, M4=ar_D
+        // â†’ matrice swappÃ©e M1â†”M2, M3â†”M4 par rapport Ã  l'ancien commentaire.
+        int c[4] = { cur_vx-cur_vy+cur_w, -cur_vx-cur_vy+cur_w,
+                     -cur_vx-cur_vy-cur_w, cur_vx-cur_vy-cur_w };
+
+        // anti-patinage : bride la roue qui depasse la mediane de +35 %
+        if (ANTI_PATINAGE && (vx || vy || w)) {
+            int32_t enc[4];
+            int lr = lire_encodeurs(enc);
+            uint32_t now = time_us_32();
+            int32_t dt = (int32_t)(now - prev_t);
+            if (lr < 0) { prev_t = now; }   // bus KO : on saute ce tour
+            else if (dt > 0) {
+                int32_t vit[4];
+                for (int i = 0; i < 4; i++) {
+                    int64_t d = (int64_t)(enc[i] - prev_enc[i]) * 1000000;   // int64 : pas d'overflow
+                    vit[i] = (int32_t)(d / dt);
+                }
+                int32_t tmp[4]; memcpy(tmp, vit, sizeof tmp);
+                for (int a = 0; a < 4; a++) for (int b = a+1; b < 4; b++)
+                    if (tmp[b] < tmp[a]) { int32_t t = tmp[a]; tmp[a] = tmp[b]; tmp[b] = t; }
+                float med = (tmp[1] + tmp[2]) / 2.0f;
+                if (fabsf(med) > 50) {
+                    for (int i = 0; i < 4; i++)
+                        if (fabsf((float)vit[i]) > fabsf(med) * (1 + SEUIL_PATINAGE) &&
+                            ((vit[i] > 0) == (med > 0)))
+                            c[i] = (int)(c[i] * FACTEUR_CORRECTION);
+                }
+                memcpy(prev_enc, enc, sizeof enc);
+                prev_t = now;
+            }
+        }
+        // PAS de led_update() ici : cyw43_arch_gpio_put prend un lock et bloque core1
+        // si core0 est dans cyw43_arch_poll(). core0 applique la LED dans sa boucle.
+        moteurs_canaux(c[0], c[1], c[2], c[3]);
+        sleep_us(10000);   // 100 Hz
+    }
+}
+
+// ----------------------------- capteurs --------------------------------------
+static void servo_angle(float a) {
+    if (a < 0) a = 0; if (a > 180) a = 180;
+    // wrap=20000, clkdiv=125 -> 1 tick = 1 us, periode = 20 ms.
+    // SG90 : impulsion 500 us (0 deg) .. 2500 us (180 deg) -> niveau en ticks = us.
+    uint16_t niveau = (uint16_t)(500.0f + (a / 180.0f) * 2000.0f);
+    pwm_set_gpio_level(PIN_SERVO, niveau);
+}
+
+static float lire_distance_cm(void) {
+    gpio_put(PIN_TRIG, 0);
+    sleep_us(2);
+    gpio_put(PIN_TRIG, 1);
+    sleep_us(10);
+    gpio_put(PIN_TRIG, 0);
+    uint32_t t0 = time_us_32();
+    while (gpio_get(PIN_ECHO) == 0) {
+        watchdog_update();
+        if ((int32_t)(time_us_32() - t0) > 20000) return -1.0f;   // timeout -> None
+    }
+    uint32_t debut = time_us_32();
+    while (gpio_get(PIN_ECHO) == 1) {
+        watchdog_update();
+        if ((int32_t)(time_us_32() - debut) > 20000) return -1.0f;
+    }
+    return (float)(time_us_32() - debut) * 0.0343f / 2.0f;
+}
+
+// Init IMU (MPU6050 @0x68) : WHO_AM_I + plage +-8g (0x1C=0x10) + DLPF 44 Hz (0x1A=0x03).
+// Retourne -1 si le chip ne repond pas ou WHO_AM_I != 0x68.
+static int imu_init(void) {
+    uint8_t id = 0;
+    uint8_t reg = 0x75;
+    if (i2c_write_timeout_us(I2C_IMU, ADR_IMU, &reg, 1, true, 2000) < 0) return -1;
+    if (i2c_read_timeout_us(I2C_IMU, ADR_IMU, &id, 1, false, 2000) < 0) return -1;
+    if (id != 0x68) { printf("IMU WHO_AM_I=0x%02x (attendu 0x68)\n", id); return -1; }
+    uint8_t cfg[2];
+    cfg[0] = 0x1C; cfg[1] = 0x10;   // ACCEL_CONFIG : AFS_SEL=2 -> +-8 g
+    if (i2c_write_timeout_us(I2C_IMU, ADR_IMU, cfg, 2, false, 2000) < 0) return -1;
+    cfg[0] = 0x1A; cfg[1] = 0x03;   // CONFIG : DLPF 44 Hz
+    if (i2c_write_timeout_us(I2C_IMU, ADR_IMU, cfg, 2, false, 2000) < 0) return -1;
+    return 0;
+}
+
+static int lire_imu(int16_t v[7]) {
+    uint8_t reg = 0x3B;
+    if (i2c_write_timeout_us(I2C_IMU, ADR_IMU, &reg, 1, true, 1000) < 0) return -1;
+    uint8_t d[14];
+    if (i2c_read_timeout_us(I2C_IMU, ADR_IMU, d, 14, false, 2000) < 0) return -1;
+    for (int i = 0; i < 7; i++) v[i] = (int16_t)((d[2*i] << 8) | d[2*i+1]);
+    return 0;
+}
+
+// ----------------------------- OTA : flash par WiFi (TCP 4242) ---------------
+// Layout flash 2 Mo :
+//   0x10000000  slot A  = firmware actif (le bootrom demarre toujours ici)
+//   0x10080000  slot BK = backup du firmware A (securite anti-brick)
+//   0x10100000  slot B  = nouveau firmware recu en binaire par TCP
+//   0x101FE000  meta backup (magic,len,crc de A)
+//   0x101FF000  meta OTA    (magic,len,crc de B)
+#define XIPB          0x10000000u
+#define SLOT_BK_OFF   0x080000u
+#define SLOT_B_OFF    0x100000u
+#define META_BK_OFF   0x1FE000u
+#define META_OFF      0x1FF000u
+#define OTA_MAGIC     0x4F544E31u   // 'OTN1'
+#define OTA_MAGIC_BK  0x424B4F31u   // 'BKO1'
+#define SLOT_B_MAX    0x7F000u      // slot A fait 512 Ko max avant BK (0x80000) : rester dessous
+#define SLOT_BK_MAX   0x80000u      // 512 Ko
+
+typedef struct { uint32_t magic, len, crc, pad; } ota_meta_t;
+
+extern uint8_t __flash_binary_end[];   // symbole linker SDK : fin du binaire en flash
+
+static uint32_t __time_critical_func(crc32_update)(uint32_t c, const uint8_t *d, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        c ^= d[i];
+        for (int k = 0; k < 8; k++)
+            c = (c >> 1) ^ (0xEDB88320u & (uint32_t)(-(int32_t)(c & 1u)));
+    }
+    return c;
+}
+static uint32_t __time_critical_func(crc32_calc)(const uint8_t *d, size_t n) {
+    return ~crc32_update(0xFFFFFFFFu, d, n);
+}
+
+// Stub en RAM : copie n_sect secteurs flash de src_off vers dst_off.
+// A APPELER AVEC LES IRQ DESACTIVEES (save_and_disable_interrupts) et,
+// cote reception, core1 en pause (core1_pause).
+// Buffer secteur en RAM : flash_range_program exige une source en RAM
+// (le XIP est coupe pendant la programmation) -> on copie d'abord le secteur
+// source (XIP actif) en RAM, puis on efface/program la destination.
+static uint8_t flash_sect_buf[FLASH_SECTOR_SIZE];
+
+void __time_critical_func(flash_copy_run)(uint32_t dst_off, uint32_t src_off, uint32_t n_sect) {
+    for (uint32_t s = 0; s < n_sect; s++) {
+        watchdog_update();
+        memcpy(flash_sect_buf, (const uint8_t *)(XIPB + src_off + s * FLASH_SECTOR_SIZE),
+               FLASH_SECTOR_SIZE);   // XIP encore actif ici
+        flash_range_erase(dst_off + s * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE);
+        flash_range_program(dst_off + s * FLASH_SECTOR_SIZE, flash_sect_buf,
+                            FLASH_SECTOR_SIZE);   // source en RAM : OK
+    }
+}
+
+// Sequence OTA complete en RAM : ne retourne JAMAIS en flash (le slot A est efface
+// pendant la copie B->A, donc l'appelant en flash crasherait au retour).
+// A appeler avec IRQ off, depuis ota_boot_check (flash, mais on ne revient pas).
+static void __time_critical_func(ota_apply_run)(uint32_t a_len, uint32_t b_len) {
+    uint32_t ints = save_and_disable_interrupts();
+    // 1. effacer la meta OTA AVANT tout (anti-boucle si crash)
+    flash_range_erase(META_OFF, FLASH_SECTOR_SIZE);
+    watchdog_update();
+    // 2. backup A -> BK
+    if (a_len > SLOT_BK_MAX) a_len = SLOT_BK_MAX;
+    flash_copy_run(SLOT_BK_OFF, 0, a_len / FLASH_SECTOR_SIZE);
+    watchdog_update();
+    // 3. meta BK (page 256 o, source en RAM)
+    ota_meta_t mb = { OTA_MAGIC_BK, a_len,
+                      crc32_calc((const uint8_t *)(XIPB + SLOT_BK_OFF), a_len), 0 };
+    uint8_t mpb[FLASH_PAGE_SIZE]; memset(mpb, 0xFF, sizeof mpb);
+    memcpy(mpb, &mb, sizeof mb);
+    flash_range_erase(META_BK_OFF, FLASH_SECTOR_SIZE);
+    watchdog_update();
+    flash_range_program(META_BK_OFF, mpb, FLASH_PAGE_SIZE);
+    watchdog_update();
+    // 4. copie B -> A  (efface le secteur 0 de A : on est en RAM, on ne revient pas)
+    uint32_t n = (b_len + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE;
+    flash_copy_run(0, SLOT_B_OFF, n);
+    watchdog_update();
+    // 5. menage : efface BK meta et slot B
+    flash_range_erase(META_BK_OFF, FLASH_SECTOR_SIZE);
+    watchdog_update();
+    flash_range_erase(SLOT_B_OFF, n * FLASH_SECTOR_SIZE);
+    watchdog_update();
+    restore_interrupts(ints);
+    // 6. reboot : le bootrom demarre le nouveau firmware en A
+    watchdog_reboot(0, 0, 0);
+    while (1) { watchdog_update(); }   // au cas ou
+}
+
+// Restauration du backup BK -> A, entierement en RAM (efface le slot A).
+static void __time_critical_func(ota_restore_bk_run)(uint32_t bk_len) {
+    uint32_t ints = save_and_disable_interrupts();
+    flash_range_erase(META_BK_OFF, FLASH_SECTOR_SIZE);   // d'abord : pas de boucle
+    watchdog_update();
+    flash_copy_run(0, SLOT_BK_OFF, (bk_len + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE);
+    restore_interrupts(ints);
+    watchdog_reboot(0, 0, 0);
+    while (1) { watchdog_update(); }
+}
+
+static bool vec_ok(void) {
+    // La table de vecteurs est APRES le boot2 (256 octets) : XIPB + 0x100
+    const uint32_t *v = (const uint32_t *)(XIPB + 0x100u);
+    uint32_t sp = v[0], rst = v[1];
+    return sp >= 0x20000000u && sp <= 0x20042000u && (rst & 1u) &&
+           rst >= XIPB + 0x100u && rst < XIPB + SLOT_BK_OFF;
+}
+
+// Au boot (watchdog PAS encore arme : la copie peut depasser 8 s).
+// - meta OTA valide  -> backup A->BK, copie B->A, menage, reboot
+// - meta OTA invalide mais A corrompu -> restaure BK->A
+//
+// CAUSE RACINE du crash boot post-OTA observe (USB VID_0000&PID_0002) :
+// l'ancien ota_boot_check tournait EN FLASH (slot A) et appelait
+// flash_copy_run(0, ...) qui EFFACE le secteur 0 de A : au retour, le CPU
+// executait du code efface -> HardFault -> bootrom -> BOOTSEL.
+// Correctif : ota_apply_run / ota_restore_bk_run / flash_copy_run / crc32_*
+// sont __time_critical_func (RAM 0x2000xxxx, verifie via arm-none-eabi-nm) et
+// ne retournent JAMAIS en flash apres une erase de A. Ordre des operations :
+// meta OTA effacee EN PREMIER (anti-boucle si crash), meta BK ecrite AVANT la
+// copie B->A (restaurable si crash pendant la copie), chaque meta est une page
+// de 256 o paddee 0xFF (ecriture atomique), watchdog nourri entre chaque
+// secteur. Si A depasse SLOT_BK_MAX, l'OTA est refusee (scratch[1]=6).
+static void ota_boot_check(void) {
+    const ota_meta_t *m = (const ota_meta_t *)(XIPB + META_OFF);
+    watchdog_hw->scratch[1] = 0;   // 0=rien 1=appliquee 2=crcKO 3=Acorrompu 4=BKrestore 5=BKbad
+    if (m->magic == OTA_MAGIC && m->len > 0 && m->len <= SLOT_B_MAX) {
+        watchdog_update();
+        if (crc32_calc((const uint8_t *)(XIPB + SLOT_B_OFF), m->len) == m->crc) {
+            watchdog_hw->scratch[1] = 1;
+            uint32_t a_len = ((uint32_t)__flash_binary_end - XIPB + FLASH_SECTOR_SIZE - 1)
+                             & ~(uint32_t)(FLASH_SECTOR_SIZE - 1);
+            if (a_len > SLOT_BK_MAX) {
+                // Firmware actif trop gros pour le slot BK : un backup tronque
+                // brickerait le rover au restore -> on REFUSE l'OTA (A intact).
+                uint32_t ints0 = save_and_disable_interrupts();
+                flash_range_erase(META_OFF, FLASH_SECTOR_SIZE);
+                restore_interrupts(ints0);
+                watchdog_hw->scratch[1] = 6;   // 6 = A > BK max, OTA refusee
+                printf("OTA refusee: A=%lu > BK max %lu\n",
+                       (unsigned long)a_len, (unsigned long)SLOT_BK_MAX);
+                return;
+            }
+            ota_apply_run(a_len, m->len);   // __time_critical_func : ne retourne JAMAIS en flash
+            while (1) { watchdog_update(); }
+        }
+        uint32_t ints = save_and_disable_interrupts();
+        flash_range_erase(META_OFF, FLASH_SECTOR_SIZE);   // crc KO -> on jette, A intact
+        restore_interrupts(ints);
+        printf("OTA crc KO -> ignoree\n");
+        watchdog_hw->scratch[1] = 2;
+        return;
+    }
+    if (!vec_ok()) {
+        watchdog_hw->scratch[1] = 3;
+        const ota_meta_t *mb = (const ota_meta_t *)(XIPB + META_BK_OFF);
+        if (mb->magic == OTA_MAGIC_BK && mb->len > 0 && mb->len <= SLOT_BK_MAX &&
+            crc32_calc((const uint8_t *)(XIPB + SLOT_BK_OFF), mb->len) == mb->crc) {
+            // idem : ne pas revenir en flash apres avoir efface le slot A
+            watchdog_hw->scratch[1] = 4;
+            ota_restore_bk_run(mb->len);   // __time_critical_func, ne retourne pas
+            while (1) { watchdog_update(); }
+        }
+        watchdog_hw->scratch[1] = 5;
+        printf("A corrompu et backup invalide -> BOOTSEL\n");
+    }
+}
+
+// ---- reception OTA (core0, firmware en cours d'execution) ----
+static volatile int ota_mode = 0;
+static uint32_t ota_len = 0, ota_recu = 0, ota_off = 0, ota_crc = 0;
+static uint8_t ota_buf[FLASH_SECTOR_SIZE];
+volatile int core1_pause = 0;   // core1 dort dans une boucle RAM pendant les ecritures flash
+
+volatile int core1_parked = 0;   // accuse de reception du park (vu par core0)
+void __no_inline_not_in_flash_func(core1_spin)(void) {
+    core1_parked = 1;
+    __compiler_memory_barrier();
+    while (core1_pause) __wfe();
+    core1_parked = 0;
+}
+
+// ----------------------------- WiFi (core0) -----------------------------------
+// Une tentative STA : WPA2 force (CYW43_AUTH_WPA2_AES_PSK) + power-save OFF
+static uint32_t wifi_last_check = 0;
+static bool wifi_mode_sta = true;
+
+// ---- scan WiFi : meilleur BSSID des SSID connus (scan actif + PM off) ----
+typedef struct {
+    int      idx;        // index WIFI_SSIDS du SSID vu (-1 = aucun)
+    int16_t  rssi;
+    uint16_t channel;
+    uint8_t  bssid[6];
+    char     ssid_vu[33]; // VRAI SSID emis (peut differer du nom connu, ex "Galaxy A33 5G xxx")
+    unsigned count;      // nb total de resultats (diagnostic)
+} wifi_best_t;
+
+static int wifi_scan_cb(void *env, const cyw43_ev_scan_result_t *res) {
+    wifi_best_t *b = (wifi_best_t *)env;
+    if (!res || !res->ssid_len) return 0;
+    b->count++;
+    printf("scan: ssid=%-20s ch=%2u rssi=%4d auth=%u\n",
+           (const char *)res->ssid, (unsigned)res->channel, (int)res->rssi, (unsigned)res->auth_mode);
+    // match si le SSID scanne contient un des noms connus, OU contient "galaxy"
+    // (le hotspot Samsung emet son nom par defaut "Galaxy A33 5G xxxx" meme si
+    // l'utilisateur a renomme le telephone)
+    char ssid_lc[33];
+    size_t sl = res->ssid_len < 32 ? res->ssid_len : 32;
+    for (size_t k = 0; k < sl; k++) ssid_lc[k] = (char)tolower((unsigned char)res->ssid[k]);
+    ssid_lc[sl] = 0;
+    int match = -1;
+    for (int i = 0; i < WIFI_NB_SSID; i++) {
+        size_t len = strlen(WIFI_SSIDS[i]);
+        if (len == res->ssid_len && memcmp(WIFI_SSIDS[i], res->ssid, len) == 0) { match = i; break; }
+    }
+    // fallback box SFR : prefixe strict "sfr_3af8" (plus de match large "sfr"),
+    // et on exclut les SSID contenant "fon" (hotspot public SFR/Fon)
+    if (match < 0 && strncmp(ssid_lc, "sfr_3af8", 8) == 0 && !strstr(ssid_lc, "fon")) match = 0;
+    if (match >= 0) {
+        if (b->idx < 0 || res->rssi > b->rssi) {   // garde le meilleur RSSI
+            b->idx = match; b->rssi = res->rssi;
+            b->channel = res->channel;
+            memcpy(b->bssid, res->bssid, 6);
+            b->ssid_vu[0] = 0;
+            size_t c = sl < 31 ? sl : 31;
+            memcpy(b->ssid_vu, res->ssid, c); b->ssid_vu[c] = 0;
+        }
+    }
+    return 0;   // 0 = continuer le scan
+}
+
+// Lance un scan, attend sa fin (borne max_ms), pompe poll + watchdog
+static bool wifi_scan_run(wifi_best_t *b, uint32_t max_ms) {
+    memset(b, 0, sizeof *b);
+    b->idx = -1;
+    cyw43_wifi_scan_options_t opts = {0};   // champs ignores par le driver
+    int err = cyw43_wifi_scan(&cyw43_state, &opts, b, wifi_scan_cb);
+    if (err) { printf("WiFi: scan refuse (%d)\n", err); return false; }
+    uint32_t t0 = time_us_32();
+    while (cyw43_wifi_scan_active(&cyw43_state)) {
+        watchdog_update();
+        cyw43_arch_poll();
+        if ((time_us_32() - t0) / 1000 >= max_ms) return false;
+        sleep_ms(10);
+    }
+    for (int i = 0; i < 3; i++) { watchdog_update(); cyw43_arch_poll(); sleep_ms(10); }
+    return b->idx >= 0;
+}
+
+// Tentative STA : PM off AVANT (le PM2 par defaut fait rater des probe-responses),
+// scan actif pour trouver le meilleur BSSID, puis join verrouille sur ce BSSID.
+// Budget total ~5 s max, watchdog nourri dans toutes les boucles.
+static bool wifi_sta_try(uint32_t timeout_ms) {
+    (void)timeout_ms;
+    watchdog_update();
+    cyw43_wifi_pm(&cyw43_state, CYW43_NO_POWERSAVE_MODE);   // forme packee correcte (PM off)
+
+    wifi_best_t best;
+    bool vu = wifi_scan_run(&best, 1500);               // UN seul scan (1,5 s max)
+    printf("WiFi: scan %u resultats, cible %s (rssi %d, canal %u)\n",
+           best.count, best.idx >= 0 ? WIFI_SSIDS[best.idx] : "ABSENTE",
+           (int)best.rssi, (unsigned)best.channel);
+
+    int r;
+    if (vu) {
+        wifi_ssid_idx = best.idx;
+        const char *ssid = best.ssid_vu[0] ? best.ssid_vu : WIFI_SSIDS[best.idx];
+        printf("WiFi: join BSSID sur '%s' ...\n", ssid);
+        r = cyw43_arch_wifi_connect_bssid_timeout_ms(
+                ssid, best.bssid, WIFI_PASS,
+                CYW43_AUTH_WPA2_MIXED_PSK, 2500);
+    } else {
+        // secours : join aveugle, 2 s seulement
+        r = cyw43_arch_wifi_connect_timeout_ms(WIFI_SSIDS[wifi_ssid_idx],
+                WIFI_PASS, CYW43_AUTH_WPA2_MIXED_PSK, 2000);
+    }
+    if (r == 0) {
+        // logue le vrai statut du lien (le 0 de connect = UP atteint)
+        int st = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+        printf("WiFi: join OK %s, statut lien=%d\n", WIFI_SSIDS[wifi_ssid_idx], st);
+        cyw43_wifi_pm(&cyw43_state, CYW43_NO_POWERSAVE_MODE);
+        return true;
+    }
+    printf("WiFi: echec join (%d)\n", r);
+    wifi_ssid_idx = (wifi_ssid_idx + 1) % WIFI_NB_SSID;
+    return false;
+}
+
+static void wifi_ap_start(void) {
+    cyw43_arch_disable_sta_mode();
+    cyw43_arch_enable_ap_mode(AP_SSID, AP_PASS, CYW43_AUTH_WPA2_AES_PSK);
+    cyw43_wifi_pm(&cyw43_state, CYW43_NO_POWERSAVE_MODE);   // PM off aussi en mode AP (PM2 cause des bus errors)
+    printf("Mode AP: %s mdp %s\n", AP_SSID, AP_PASS);
+    // Pomper le poll, borne, pour monter le lien AP/DHCP AVANT le serveur TCP :
+    // aucun poll n'a eu lieu entre enable_ap_mode et la boucle principale, et si
+    // le 1er poll se fige (PIO SPI sans timeout), aucun SYN n'est jamais traite.
+    for (int i = 0; i < 200; i++) { watchdog_update(); cyw43_arch_poll(); sleep_ms(5); }
+    printf("AP: itf_state=0x%02x apres poll\n", (unsigned)cyw43_state.itf_state);
+    wifi_last_check = time_us_32();   // 1er re-test STA a +300 s, pas depuis le boot
+}
+
+static void wifi_print_ip(void) {
+    if (!netif_default) { printf("IP: (netif absente)\n"); return; }
+    const ip4_addr_t *ip = netif_ip4_addr(netif_default);
+    printf("IP: %s\n", ip ? ip4addr_ntoa(ip) : "0.0.0.0");
+}
+
+// surveillance appelee regulierement par core0
+static struct tcp_pcb *cli_pcb = NULL;   // declaration anticipee (partagee avec le serveur TCP)
+
+static uint32_t wifi_down_since = 0;   // 0 = link OK
+static void wifi_keepalive(void) {
+    uint32_t now = time_us_32();
+    if (wifi_mode_sta) {
+        if ((int32_t)(now - wifi_last_check) < 5000000) return;   // toutes les 5 s
+        wifi_last_check = now;
+        bool up = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) == CYW43_LINK_UP;
+        if (up) { wifi_down_since = 0; return; }
+        // CYW43 mort (STALL PIO en boucle) ou hotspot absent depuis longtemps :
+        // reboot propre apres 60 s -> le CYW43 est reinitialise au boot.
+        if (wifi_down_since == 0) wifi_down_since = now;
+        else if ((int32_t)(now - wifi_down_since) > 60000000) {
+            printf("WiFi down depuis 60 s -> REBOOT (CYW43 probablement mort)\n");
+            for (int i = 0; i < 20; i++) { cyw43_arch_poll(); sleep_ms(10); }
+            watchdog_reboot(0, 0, 0);
+        }
+        if (true) {
+            printf("WiFi perdu -> reconnexion auto...\n");
+            cyw43_arch_disable_sta_mode();
+            for (int k = 0; k < 30; k++) { cyw43_arch_poll(); sleep_ms(10); }
+            cyw43_arch_enable_sta_mode();
+            // UNE seule tentative de 4 s par cycle, et on espace de 10 s apres un
+            // echec : sinon le blocage repete ferait vieillir le heartbeat et le
+            // watchdog resetterait la carte en boucle pendant les coupures WiFi.
+            watchdog_update();
+            led_state = LED_WIFI_TRY;
+            if (wifi_sta_try(4000)) { wifi_down_since = 0; wifi_print_ip(); led_state = wifi_mode_sta ? LED_WIFI_OK : LED_AP; return; }   // reconnexion OK -> reset du timer de panne
+            wifi_last_check = time_us_32() + 10000000;   // +10 s avant re-essai
+        }
+    } else {
+        // mode AP : reteste le STA toutes les 5 min seulement (bascule auto si le
+        // hotspot apparait). JAMAIS pendant qu'un client TCP est connecte, et rarement :
+        // couper l'AP coupe aussi le serveur TCP (connexions refusees par intermittence).
+        if (cli_pcb) return;
+        if ((int32_t)(now - wifi_last_check) < 30000000) return;   // re-test STA toutes les 30 s (pas 5 min)
+        wifi_last_check = now;
+        printf("Mode AP: tentative STA...\n");
+        cyw43_arch_disable_ap_mode();
+        cyw43_arch_enable_sta_mode();
+        watchdog_update();               // 4 s < watchdog 8 s : pas de reset pendant le connect
+        led_state = LED_WIFI_TRY;
+        if (wifi_sta_try(4000)) {
+            wifi_mode_sta = true;
+            wifi_down_since = 0;   // reconnexion STA reussie depuis l'AP -> reset du timer de panne
+            wifi_print_ip();
+            led_state = LED_WIFI_OK;
+        } else {
+            cyw43_arch_disable_sta_mode();
+            wifi_ap_start();   // remet l'AP AVEC poll pompe borne (evite le freeze au 1er poll)
+            wifi_last_check = time_us_32() + 30000000;   // re-essai dans 30 s (pas 60)
+            led_state = LED_AP;
+        }
+    }
+}
+
+// ----------------------------- serveur TCP raw lwIP (core0) -------------------
+// API raw lwIP (lwip/tcp.h) car NO_SYS=1 (pas d'API socket BSD).
+// Toutes les callbacks s'executent sur core0 via cyw43_arch_poll().
+static struct tcp_pcb *srv_pcb = NULL;
+static char rxbuf[4096];
+static size_t rxlen = 0;
+static uint32_t dernier_rx = 0;
+static volatile uint32_t dernier_move = 0;   // derniere commande move/go (dead-man mouvement)
+static int scan_on = 0;
+static int scan_angle = 0, scan_dir = 1;
+static uint32_t scan_dernier = 0;
+
+// file circulaire de 4 lignes : on ne perd plus rien si tcp_write -> ERR_MEM
+static char tx_fifo[8][160];
+static int tx_head = 0, tx_tail = 0;   // fifo 8 x 160 (tx_fifo)
+
+static void send_line(const char *s) {
+    // JAMAIS de tcp_write/tcp_output ici : send_line est appele depuis tcp_recv_cb
+    // (callback lwIP) et tcp_output dans un callback corrompt la pile TCP interne.
+    // On remplit seulement la fifo ; tx_flush() (boucle principale) fera l'envoi.
+    int next = (tx_head + 1) % 8;
+    if (next != tx_tail) {
+        strncpy(tx_fifo[tx_head], s, 159);
+        tx_fifo[tx_head][159] = 0;
+        tx_head = next;
+    }
+}
+
+// vide la file vers le client (appelee dans la boucle principale)
+static void tx_flush(void) {
+    if (!cli_pcb) { tx_head = tx_tail = 0; return; }   // pas de client -> on jette (pas de banner parasite)
+    while (cli_pcb && tx_tail != tx_head) {
+        const char *s = tx_fifo[tx_tail];
+        if (tcp_sndbuf(cli_pcb) >= strlen(s) &&
+            tcp_write(cli_pcb, s, strlen(s), TCP_WRITE_FLAG_COPY) == ERR_OK) {
+            tcp_output(cli_pcb);
+            tx_tail = (tx_tail + 1) % 8;
+        } else break;
+    }
+}
+
+// Remise a zero de l'etat client SANS toucher au pcb : a utiliser depuis
+// tcp_err_cb, ou lwIP a DEJA desalloue le pcb (usage apres liberation sinon).
+static void client_oublie(void) {
+    cli_pcb = NULL;
+    rxlen = 0;
+    tx_head = tx_tail = 0;   // vide la fifo : pas de vieux messages servis au client suivant
+    scan_on = 0;
+    ota_mode = 0;
+    core1_pause = 0;
+    __compiler_memory_barrier();
+    __sev();                                            // B3 : reveille core1 si parque
+    led_state = wifi_mode_sta ? LED_WIFI_OK : LED_AP;   // retour a l'etat reseau
+    servo_angle(90);
+    moteurs_stop_immediat();   // SECURITE : plus de client -> moteurs a 0
+    printf("Client perdu -> ARRET MOTEURS\n");
+}
+
+static void client_perdu(void) {
+    if (cli_pcb) {
+        struct tcp_pcb *p = cli_pcb;
+        tcp_arg(p, NULL);
+        tcp_recv(p, NULL);
+        tcp_err(p, NULL);
+        tcp_poll(p, NULL, 0);
+        if (tcp_close(p) != ERR_OK) tcp_abort(p);
+    }
+    client_oublie();
+}
+
+// machine a etats pour go/scan (plus rien de bloquant dans les callbacks lwIP)
+static int req_scan_oneshot = 0;
+static int req_go_actif = 0;
+static float req_go_cible = 0;
+static uint32_t req_go_t0 = 0;
+static volatile int req_reboot = 0;   // 0=rien, 1=watchdog_reboot, 2=reset_usb_boot (BOOTSEL)
+
+static void handle_line(char *line) {
+    // garde-fou : aucune commande mouvement/scan pendant une reception OTA (core1 dort)
+    if (ota_mode && strncmp(line, "ping", 4) && strncmp(line, "diag", 4) &&
+        strncmp(line, "imu", 3) && strncmp(line, "enc", 3) && strncmp(line, "dist", 4) &&
+        strncmp(line, "i2c", 3)) {
+        send_line("err busy_ota\n");
+        return;
+    }
+    printf("RX: %s\n", line);
+    char *parts[8];
+    int n = 0;
+    for (char *p = strtok(line, " \t"); p && n < 8; p = strtok(NULL, " \t"))
+        parts[n++] = p;
+    if (n == 0) return;
+    if (!strcmp(parts[0], "ping")) {
+        send_line("pong\n");
+    } else if (!strcmp(parts[0], "stop")) {
+        req_go_actif = 0;                   // annule un go en cours
+        moteurs_stop_immediat();            // consigne 0 + I2C 0 immediat
+    } else if (!strcmp(parts[0], "speed")) {
+        // speed -> affiche le % courant ; speed <0-100> -> reglae la vitesse max (move et go)
+        if (n >= 2) {
+            char *e = NULL;
+            long p = strtol(parts[1], &e, 10);
+            if (e == parts[1] || *e || p < 0 || p > 100) send_line("err bad_args\n");
+            else speed_pct = (int)p;
+        }
+        char b[32];
+        snprintf(b, sizeof b, "speed %d\n", speed_pct);
+        send_line(b);
+    } else if (!strcmp(parts[0], "move") && n >= 4) {
+        char *e1 = NULL, *e2 = NULL, *e3 = NULL;
+        long vx = strtol(parts[1], &e1, 10);
+        long vy = strtol(parts[2], &e2, 10);
+        long w  = strtol(parts[3], &e3, 10);
+        if (e1 == parts[1] || *e1 || e2 == parts[2] || *e2 || e3 == parts[3] || *e3) {   // pas un nombre entier
+            send_line("err bad_args\n");
+        } else {
+            set_move((int32_t)vx, (int32_t)vy, (int32_t)w);   // core1 applique avec la rampe
+            dernier_move = time_us_32();   // dead-man : seulement les vraies commandes mouvement
+        }
+    } else if (!strcmp(parts[0], "i2csc")) {
+        // scan du bus I2C0 (moteurs) : repond les adresses qui ACK
+        char buf2[160]; int p = 0;
+        p += snprintf(buf2 + p, sizeof buf2 - p, "i2csc");
+        mutex_enter_blocking(&mx_i2c0);
+        for (int a = 8; a < 0x78; a++) {
+            uint8_t d;
+            int r = i2c_read_timeout_us(I2C_MOT, a, &d, 1, false, 1000);
+            if (r >= 0 || (r != PICO_ERROR_GENERIC && r != PICO_ERROR_TIMEOUT))
+                p += snprintf(buf2 + p, sizeof buf2 - p, " %02x", a);
+        }
+        mutex_exit(&mx_i2c0);
+        p += snprintf(buf2 + p, sizeof buf2 - p, "\n");
+        send_line(buf2);
+    } else if (!strcmp(parts[0], "mot") && n >= 5) {
+        // TEST BINDING ROUES (debug) : mot c0 c1 c2 c3, clamped a +/-VMAX, refuse pendant OTA.
+        if (ota_mode || core1_pause) {
+            send_line("err busy_ota\n");
+        } else {
+            char *e[4]; int32_t c[4]; bool okm = true;
+            for (int i = 0; i < 4; i++) {
+                c[i] = (int32_t)strtol(parts[i+1], &e[i], 10);
+                if (e[i] == parts[i+1] || *e[i] != 0) okm = false;
+                if (c[i] > VMAX) c[i] = VMAX; if (c[i] < -VMAX) c[i] = -VMAX;  // clamp securite
+            }
+            if (!okm) send_line("err bad_args\n");
+            else {
+                moteurs_canaux(c[0], c[1], c[2], c[3]);
+                stop_rampe = false;                          // un mot explicite annule un stop en attente
+                mot_direct_until = time_us_32() + 500000;   // core1 n'ecrase pas pendant 500 ms
+                dernier_move = time_us_32();                 // dead-man pris en compte
+                send_line("mot ok\n");
+            }
+        }
+    } else if (!strcmp(parts[0], "i2cr") && n >= 3) {
+        // lecture registre I2C: i2cr <adr_hex> <reg> <len>
+        int adr = (int)strtol(parts[1], NULL, 16);
+        int reg = (int)strtol(parts[2], NULL, 0);
+        int len = n >= 4 ? (int)strtol(parts[3], NULL, 0) : 4;
+        if (adr < 0x08 || adr > 0x77 || reg < 0 || reg > 0xFF || len < 0 || len > 16) {
+            send_line("err bad_args\n");   // handle_line est void : pas de return ici
+        } else {
+            uint8_t b[16] = {0};
+            mutex_enter_blocking(&mx_i2c0);
+            i2c_write_timeout_us(I2C_MOT, adr, (uint8_t[]){(uint8_t)reg}, 1, true, 2000);
+            i2c_read_timeout_us(I2C_MOT, adr, b, len, false, 2000);
+            mutex_exit(&mx_i2c0);
+            char buf2[96]; int p = snprintf(buf2, sizeof buf2, "i2cr %02x %02x:", adr, reg);
+            for (int i = 0; i < len; i++) p += snprintf(buf2 + p, sizeof buf2 - p, " %02x", b[i]);
+            p += snprintf(buf2 + p, sizeof buf2 - p, "\n");
+            send_line(buf2);
+        }
+    } else if (!strcmp(parts[0], "diag")) {
+        const ota_meta_t *m = (const ota_meta_t *)(XIPB + META_OFF);
+        uint32_t bcrc = 0;
+        if (m->magic == OTA_MAGIC && m->len > 0 && m->len <= SLOT_B_MAX)
+            bcrc = crc32_calc((const uint8_t *)(XIPB + SLOT_B_OFF), m->len);
+        char buf2[160];
+        snprintf(buf2, sizeof buf2,
+                 "diag wd=%d ota_code=%lu magic=%08lx len=%lu crc=%08lx slotB_crc=%08lx match=%d\n",
+                 (int)watchdog_enable_caused_reboot(), (unsigned long)watchdog_hw->scratch[1],
+                 (unsigned long)m->magic,
+                 (unsigned long)m->len, (unsigned long)m->crc, (unsigned long)bcrc,
+                 (m->magic == OTA_MAGIC && bcrc == m->crc));
+        send_line(buf2);
+    } else if (!strcmp(parts[0], "enc")) {
+        int32_t enc[4];
+        char buf2[96];
+        if (lire_encodeurs(enc) < 0) strcpy(buf2, "enc None\n");
+        else snprintf(buf2, sizeof buf2, "enc %ld %ld %ld %ld\n",
+                 (long)enc[0], (long)enc[1], (long)enc[2], (long)enc[3]);
+        send_line(buf2);
+    } else if (!strcmp(parts[0], "imu")) {
+        int16_t v[7];
+        char buf2[96];
+        if (lire_imu(v) == 0) {
+            snprintf(buf2, sizeof buf2, "imu %d %d %d %d %d %d %d\n",
+                     v[0],v[1],v[2],v[3],v[4],v[5],v[6]);
+        } else strcpy(buf2, "imu None\n");
+        send_line(buf2);
+    } else if (!strcmp(parts[0], "dist")) {
+        char buf2[48];
+        float dm = distance_m();
+        if (dm < 0) strcpy(buf2, "dist None\n");
+        else snprintf(buf2, sizeof buf2, "dist %ld\n", (long)(dm * 1000));   // millimetres entiers
+        send_line(buf2);
+    } else if (!strcmp(parts[0], "scan")) {
+        // one-shot non bloquant : 19 points 0..180 puis scan_end (machine a etats)
+        scan_on = 1; req_scan_oneshot = 1; scan_angle = 0; scan_dir = 1; scan_dernier = 0;
+        send_line("scan_begin\n");
+    } else if (!strcmp(parts[0], "scan_start")) {
+        scan_on = 1; req_scan_oneshot = 0; scan_angle = 0; scan_dir = 1; scan_dernier = 0;
+        send_line("scan_begin\n");
+    } else if (!strcmp(parts[0], "scan_stop")) {
+        scan_on = 0; req_scan_oneshot = 0; servo_angle(90);
+        send_line("scan_end\n");
+    } else if (!strcmp(parts[0], "go") && n >= 2) {
+        // go <m> [pct] : pct optionnel = % de VMAX pour ce go (voir commande speed)
+        char *end = NULL;
+        float cible = strtof(parts[1], &end);
+        bool okp = true;
+        if (n >= 3) {
+            char *e = NULL;
+            long p = strtol(parts[2], &e, 10);
+            if (e == parts[2] || *e || p < 0 || p > 100) okp = false;
+            else speed_pct = (int)p;
+        }
+        if (end == parts[1] || !isfinite(cible) || fabsf(cible) > 10.0f || !okp) {
+            send_line("err bad_args\n");
+        } else {
+            raz_encodeurs();
+            req_go_cible = cible;
+            req_go_t0 = time_us_32();
+            req_go_actif = 1;
+            float sens = (cible < 0) ? -1.0f : 1.0f;
+            set_move(0, (int32_t)(sens * VMAX), 0);   // avance = axe vy (la boucle core1 appliquera)
+            dernier_move = time_us_32();
+            send_line("go_begin\n");
+        }
+    } else if (!strcmp(parts[0], "reboot")) {
+        send_line("bye\n");
+        req_reboot = 1;                   // applique dans la boucle (PAS de poll ici : callback !)
+    } else if (!strcmp(parts[0], "bootloader")) {
+        send_line("bootloader\n");
+        req_reboot = 2;                   // BOOTSEL applique dans la boucle
+    } else if (!strcmp(parts[0], "flash") && n >= 2) {
+        char *ef = NULL;
+        long len = strtol(parts[1], &ef, 10);
+        if (ef == parts[1] || *ef) len = -1;
+        if (len <= 0 || (uint32_t)len > SLOT_B_MAX) {
+            send_line("ko too_big\n");
+        } else {
+            moteurs_stop_immediat();      // SECURITE : moteurs a 0 pendant l'OTA
+            core1_pause = 1;               // core1 dort en RAM
+            // attendre que core1 soit VRAIMENT parque (sinon il execute du flash pendant l'erase)
+            {
+                uint32_t tpark = time_us_32();
+                while (!core1_parked && (int32_t)(time_us_32() - tpark) < 200000) sleep_us(200);
+            }
+            if (!core1_parked) {          // B4 : core1 encore en flash -> NE PAS effacer
+                core1_pause = 0;
+                __compiler_memory_barrier();
+                __sev();
+                send_line("ko busy\n");
+                printf("OTA refusee: core1 non parque\n");
+                return;
+            }
+            uint32_t nsect = ((uint32_t)len + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE;
+            // erase secteur par secteur avec watchdog nourri (pas un bloc de ~6 s IRQ off)
+            for (uint32_t sec = 0; sec < nsect; sec++) {
+                uint32_t ints = save_and_disable_interrupts();
+                flash_range_erase(SLOT_B_OFF + sec * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE);
+                restore_interrupts(ints);
+                watchdog_update();
+            }
+            ota_len = (uint32_t)len; ota_recu = 0; ota_off = 0;
+            ota_crc = 0xFFFFFFFFu; ota_mode = 1;
+            req_go_actif = 0;                   // un flash annule un go en cours
+            led_state = LED_OTA;               // clignotement 20 Hz pendant la reception
+            send_line("ready\n");
+            printf("OTA: reception %ld octets...\n", len);
+        }
+    } else {
+        send_line("err unknown\n");
+    }
+}
+
+// Ingere n octets du flux OTA. Ne depasse JAMAIS ota_len ni ota_buf.
+// Retourne 1 si l'image vient d'etre finalisee (meta ecrite + "ok <crc>"),
+// 0 si la reception continue.
+static int ota_feed(const uint8_t *d, size_t n) {
+    while (n > 0) {
+        watchdog_update();                       // reception lente : nourrir le WDT
+        if (ota_recu >= ota_len) return 0;       // image deja complete : surplus ignore
+        size_t pos = ota_recu % FLASH_SECTOR_SIZE;
+        size_t chunk = FLASH_SECTOR_SIZE - pos;
+        if (chunk > n) chunk = n;
+        size_t reste = (size_t)(ota_len - ota_recu);   // B2 : borne a la taille declaree
+        if (chunk > reste) chunk = reste;
+        memcpy(ota_buf + pos, d, chunk);
+        ota_crc = crc32_update(ota_crc, d, chunk);
+        ota_recu += (uint32_t)chunk;
+        d += chunk;
+        n -= chunk;
+        if (ota_recu % FLASH_SECTOR_SIZE == 0 || ota_recu >= ota_len) {
+            if ((uint32_t)ota_off + FLASH_SECTOR_SIZE > SLOT_B_MAX) {   // B5 : abort propre
+                ota_mode = 0;
+                core1_pause = 0;
+                __compiler_memory_barrier();
+                __sev();
+                led_state = cli_pcb ? LED_CLIENT : (wifi_mode_sta ? LED_WIFI_OK : LED_AP);
+                send_line("ko slot_overflow\n");
+                printf("OTA: depassement slot B (off=%lu)\n", (unsigned long)ota_off);
+                return 1;
+            }
+            size_t m = ota_recu % FLASH_SECTOR_SIZE;
+            if (m == 0) m = FLASH_SECTOR_SIZE;
+            for (size_t i = m; i < FLASH_SECTOR_SIZE; i++) ota_buf[i] = 0xFF;
+            uint32_t ints = save_and_disable_interrupts();
+            flash_range_program(SLOT_B_OFF + ota_off, ota_buf, FLASH_SECTOR_SIZE);
+            restore_interrupts(ints);
+            ota_off += FLASH_SECTOR_SIZE;
+        }
+    }
+    if (ota_recu >= ota_len) {                   // image complete
+        ota_mode = 0;
+        led_state = cli_pcb ? LED_CLIENT : (wifi_mode_sta ? LED_WIFI_OK : LED_AP);
+        uint32_t crc = ~ota_crc;
+        // valider la table de vecteurs (apres boot2, offset 0x100)
+        const uint32_t *v = (const uint32_t *)(XIPB + SLOT_B_OFF + 0x100u);
+        if (!(v[0] >= 0x20000000u && v[0] <= 0x20042000u && (v[1] & 1u) &&
+              v[1] >= XIPB + 0x100u && v[1] < XIPB + 0x200000u)) {
+            send_line("ko bad_image\n");
+            core1_pause = 0;
+            __compiler_memory_barrier();
+            __sev();
+            printf("OTA: image invalide (vecteur), meta non ecrite\n");
+            return 1;
+        }
+        ota_meta_t meta = { OTA_MAGIC, ota_len, crc, 0 };
+        uint32_t ints = save_and_disable_interrupts();
+        flash_range_erase(META_OFF, FLASH_SECTOR_SIZE);
+        uint8_t mp[FLASH_PAGE_SIZE];
+        memset(mp, 0xFF, sizeof mp);
+        memcpy(mp, &meta, sizeof meta);
+        flash_range_program(META_OFF, mp, FLASH_PAGE_SIZE);
+        restore_interrupts(ints);
+        core1_pause = 0;
+        __compiler_memory_barrier();
+        __sev();                                 // reveille core1
+        char b[48];
+        snprintf(b, sizeof b, "ok %08lx\n", (unsigned long)crc);
+        send_line(b);
+        printf("OTA recue: %lu octets, crc=%08lx -> 'reboot' pour appliquer\n",
+               (unsigned long)ota_len, (unsigned long)crc);
+        return 1;
+    }
+    return 0;
+}
+
+static err_t tcp_recv_cb(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err) {
+    (void)arg;
+    if (!p) {   // FIN du client : ne fermer que si c'est bien le client courant
+        if (tpcb == cli_pcb) client_perdu();
+        return ERR_OK;
+    }
+    if (err != ERR_OK) {   // ne JAMAIS retourner err ici : lwIP tuerait le pcb
+        pbuf_free(p);
+        if (tpcb == cli_pcb) client_perdu();
+        else client_oublie();
+        return ERR_OK;
+    }
+    dernier_rx = time_us_32();
+    led_flash_until = time_us_32() + 100000;   // flash court 100 ms sur chaque paquet recu
+
+    // ---- mode binaire OTA : le flux est ecrit directement en flash (slot B) ----
+    if (ota_mode) {
+        for (struct pbuf *q = p; q; q = q->next)
+            ota_feed((const uint8_t *)q->payload, q->len);
+        tcp_recved(tpcb, p->tot_len);
+        pbuf_free(p);
+        return ERR_OK;
+    }
+
+    for (struct pbuf *q = p; q; q = q->next) {
+        size_t room = sizeof(rxbuf) - 1 - rxlen;
+        size_t n = q->len < room ? q->len : room;
+        memcpy(rxbuf + rxlen, q->payload, n);
+        rxlen += n;
+    }
+    tcp_recved(tpcb, p->tot_len);
+    pbuf_free(p);
+    rxbuf[rxlen] = 0;
+    // decoupe par lignes
+    char *start = rxbuf;
+    for (size_t i = 0; i < rxlen; i++) {
+        if (rxbuf[i] == '\n') {
+            rxbuf[i] = 0;
+            if (i > 0 && rxbuf[i-1] == '\r') rxbuf[i-1] = 0;   // strip CR (telnet/nc)
+            handle_line(start);
+            start = rxbuf + i + 1;
+            if (ota_mode) {
+                // B1 : le reste du paquet appartient deja a l'image OTA
+                ota_feed((const uint8_t *)rxbuf + i + 1, rxlen - (i + 1));
+                rxlen = 0;
+                return ERR_OK;
+            }
+        }
+    }
+    size_t reste = rxbuf + rxlen - start;
+    memmove(rxbuf, start, reste);
+    rxlen = reste;
+    if (rxlen >= sizeof(rxbuf) - 1) rxlen = 0;   // ligne aberrante -> jette (anti OOM)
+    return ERR_OK;
+}
+
+static void tcp_err_cb(void *arg, err_t err) {
+    (void)arg; (void)err;
+    client_oublie();   // RST, timeout : le pcb est deja desalloue par lwIP
+}
+
+static err_t tcp_accept_cb(void *arg, struct tcp_pcb *newpcb, err_t err) {
+    (void)arg;
+    if (err != ERR_OK) {
+        if (newpcb) tcp_close(newpcb);
+        return ERR_VAL;
+    }
+    if (cli_pcb) {
+        // un nouveau client remplace l'ancien (reconnexion immediate,
+        // meme si l'ancien n'a pas encore ete detecte comme perdu)
+        printf("Nouveau client -> remplace l'ancien\n");
+        client_perdu();
+    }
+    cli_pcb = newpcb;
+    led_state = LED_CLIENT;                // fixe allumee tant qu'un client est connecte
+    tcp_arg(newpcb, NULL);
+    tcp_recv(newpcb, tcp_recv_cb);
+    tcp_err(newpcb, tcp_err_cb);
+    tcp_poll(newpcb, NULL, 0);   // pas de poll periodique, la boucle gere tout
+    tcp_nagle_disable(newpcb);   // reponses immediates (pas de Nagle)
+    rxlen = 0;
+    dernier_rx = time_us_32();
+    send_line("hello\n");
+    printf("Client connecte\n");
+    return ERR_OK;
+}
+
+static void scan_step(void) {
+    if (!scan_on) return;
+    uint32_t now = time_us_32();
+    if ((int32_t)(now - scan_dernier) < 150000) return;
+    scan_dernier = now;
+    servo_angle((float)scan_angle);
+    sleep_ms(70);                       // le SG90 met ~60 ms pour 10 deg
+    float d = lire_distance_cm();
+    char line[64];
+    if (d < 0) snprintf(line, sizeof line, "pt %d None\n", scan_angle);
+    else       snprintf(line, sizeof line, "pt %d %ld\n", scan_angle, (long)(d + 0.5f));
+    send_line(line);
+    scan_angle += 10 * scan_dir;
+    if (scan_angle >= 180 || scan_angle <= 0) {
+        send_line("scan_end\n");
+        if (req_scan_oneshot) {
+            scan_on = 0; req_scan_oneshot = 0; servo_angle(90);
+        } else {
+            scan_dir = -scan_dir;       // mode continu : rebond 180 <-> 0
+        }
+    }
+}
+
+// machine a etats "go" : avance de req_go_cible metres, puis stop + go_end
+static void go_step(void) {
+    if (!req_go_actif) return;
+    dernier_move = time_us_32();   // go est auto-terminant : neutralise le dead-man
+    float d = distance_m();
+    if (d < 0) { req_go_actif = 0; moteurs_stop_immediat(); send_line("go_end bus_ko\n"); return; }
+    {   // securite obstacle : stop si < 25 cm devant (ultrason)
+        float dc = lire_distance_cm();
+        if (dc >= 0 && dc < 25.0f && req_go_cible > 0) {
+            req_go_actif = 0; moteurs_stop_immediat();
+            send_line("go_end obstacle\n");
+            return;
+        }
+    }
+    // 5 s + 10 s/m, majore si vitesse reduite (speed_pct < 100), plafond 120 s
+    uint32_t timeout;
+    {
+        int sp = speed_pct > 0 ? speed_pct : 100;
+        uint64_t t = 5000000ull + (uint64_t)(fabsf(req_go_cible) * 10000000.0f * 100.0f / sp);
+        if (t > 120000000ull) t = 120000000ull;
+        timeout = (uint32_t)t;
+    }
+    bool fini = fabsf(d) >= fabsf(req_go_cible);   // fabsf : marche meme si encodeurs comptes a l'envers
+    if (fini || (int32_t)(time_us_32() - req_go_t0) > (int32_t)timeout) {
+        req_go_actif = 0;
+        moteurs_stop_immediat();
+        char b[64];
+        snprintf(b, sizeof b, "go_end %ld%s\n", (long)(d * 1000), fini ? "" : " timeout");
+        send_line(b);
+    }
+}
+
+static void serveur_tcp_init(void);   // forward
+
+// Hard reset du CYW43 SANS reboot du RP2040 : deinit complet + pulse WL_REG_ON +
+// re-init (re-telecharge le firmware 43439). A appeler depuis la boucle core0 uniquement.
+static bool wifi_hard_recover(void) {
+    static int fails = 0;   // nb de re-init KO consecutifs (remis a 0 apres un succes)
+    printf("CYW43: hard reset (WL_REG_ON) + reinit...\n");
+    watchdog_update();
+    if (srv_pcb) { tcp_close(srv_pcb); srv_pcb = NULL; }
+    client_perdu();                        // ferme proprement le pcb client + moteurs stop
+    // guard : ne deinit que si le driver est initialise (async context non NULL).
+    // Au 2e hard_recover le contexte est NULL apres le 1er deinit -> cyw43_driver_deinit(NULL) = HardFault.
+    if (cyw43_arch_async_context()) cyw43_arch_deinit();   // lwIP + cyw43_ll_deinit : puce hors tension
+    watchdog_update();
+    sleep_ms(50);
+    gpio_init(CYW43_PIN_WL_REG_ON); gpio_set_dir(CYW43_PIN_WL_REG_ON, GPIO_OUT);
+    gpio_put(CYW43_PIN_WL_REG_ON, 0); sleep_ms(100);   // pulse long anti latch-up
+    watchdog_update();
+    gpio_put(CYW43_PIN_WL_REG_ON, 1); sleep_ms(300);
+    watchdog_update();
+    cyw43_pio_fatal = false;               // clear AVANT le re-init (sinon boucle infinie)
+    if (cyw43_arch_init_with_country(CYW43_COUNTRY_FRANCE) != 0) {
+        printf("CYW43: re-init KO\n");
+        if (++fails >= 3) {                 // 3 echecs -> reboot complet (dernier filet)
+            printf("CYW43: 3 re-init KO -> REBOOT\n");
+            watchdog_reboot(0, 0, 0);
+        }
+        return false;
+    }
+    cyw43_wifi_pm(&cyw43_state, CYW43_NO_POWERSAVE_MODE);
+    cyw43_arch_enable_sta_mode();
+    wifi_mode_sta = true;
+    serveur_tcp_init();                    // recree le listen 4242
+    printf("CYW43: re-init OK\n");
+    fails = 0;                             // succes -> on remet le compteur d'echecs a 0
+    return true;
+}
+
+static void serveur_tcp_init(void) {
+    struct tcp_pcb *lpcb = tcp_new();
+    if (lpcb && tcp_bind(lpcb, IP_ADDR_ANY, TCP_PORT) == ERR_OK) {
+        srv_pcb = tcp_listen(lpcb);
+    } else {
+        if (lpcb) tcp_close(lpcb);   // liberer le pcb si bind echoue (sinon fuite)
+        srv_pcb = NULL;
+    }
+    if (!srv_pcb) { printf("TCP: bind/listen fail\n"); return; }
+    tcp_accept(srv_pcb, tcp_accept_cb);
+    // PAS de tcp_err sur un listen pcb : lwIP panique ("invalid socket state for
+    // err callback"). Le listen pcb ne recoit pas d'erreur, il vit jusqu'a tcp_close.
+    printf("Serveur TCP pret port %d\n", TCP_PORT);
+}
+
+static void serveur_tcp(void) {
+    while (!srv_pcb) {   // reprise si bind/listen echoue
+        serveur_tcp_init();
+        if (!srv_pcb) {
+            printf("TCP: retry dans 2 s\n");
+            for (int i = 0; i < 200; i++) { cyw43_arch_poll(); sleep_ms(10); }
+        }
+    }
+
+    uint32_t last_alive = 0;
+    while (true) {
+        if (!srv_pcb) serveur_tcp_init();   // listen perdu -> on le recree
+        watchdog_update();
+        core0_heartbeat++;       // signale a core1 que core0 est vivant
+        {   // log si le poll bloque > 100 ms (diagnostic freeze PIO CYW43)
+            uint32_t t0 = time_us_32();
+            cyw43_arch_poll();  // traite evenements cyw43 + lwIP (mode poll, NO_SYS=1)
+            uint32_t dt = time_us_32() - t0;
+            if (dt > 100000) printf("POLL BLOQUE %lu ms\n", (unsigned long)dt);
+        }
+        {   // heartbeat log : le dernier "alive" avant un reset localise le blocage
+            uint32_t now = time_us_32();
+            if ((int32_t)(now - last_alive) > 5000000) {
+                last_alive = now;
+                printf("alive %lu s\n", (unsigned long)(now / 1000000));
+            }
+        }
+        wifi_keepalive();
+        // CYW43 bloque (PIO fatal, bus errors x3, ou WiFi down > 10 s) -> hard reset sans reboot
+        {
+            static uint32_t last_bus_err = 0;
+            // delta capture AVANT la maj de last_bus_err (sinon le printf ci-dessous affichait toujours 0)
+            uint32_t delta_bus_err = cyw43_bus_error_count - last_bus_err;
+            // ne compte que les VRAIES erreurs : cyw43_ll.c patche pour ignorer les F2 underflow/overflow benins
+            bool bus_err = delta_bus_err >= 3;
+            if (bus_err) last_bus_err = cyw43_bus_error_count;
+            if (cyw43_pio_fatal || bus_err ||
+                (wifi_mode_sta && wifi_down_since &&
+                 (int32_t)(time_us_32() - wifi_down_since) > 10000000)) {

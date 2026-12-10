@@ -539,3 +539,9 @@ py app\client_pc.py --host 127.0.0.1 --port 14243 --cmd ping --cmd status --cmd 
 py infra\pc\relay_check.py --host 127.0.0.1 --port 14243 --pings 30
 
 # --- tests locaux du relais (sans matÃƒÆ’Ã‚Â©riel)
+<<<<<<< Updated upstream
+=======
+py -3.12 %TEMP%\astra_rover\test_rover_ble_relay.py          # 48/48
+py -3.12 -m py_compile app\rover_ble_relay.py
+```
+>>>>>>> Stashed changes

@@ -1289,3 +1289,12 @@ def lancer_webui(html_path=None, debug=False, port=None, mode='auto'):
     except KeyboardInterrupt:
         print('\n[rover_webui] arret demande.')
         httpd.shutdown()
+<<<<<<< Updated upstream
+=======
+    return httpd
+
+
+if __name__ == '__main__':
+    mode = 'webview' if '--webview' in sys.argv else 'auto'
+    lancer_webui(debug='--debug' in sys.argv, mode=mode)
+>>>>>>> Stashed changes

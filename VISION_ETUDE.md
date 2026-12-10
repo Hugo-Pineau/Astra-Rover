@@ -162,11 +162,7 @@ Licences indiquées d'après les dépôts officiels (open-source ; à re-vérifi
        │  └─ (opt.) ARCore Depth / MiDaS TFLite ─▶ depth map downsampled ─▶ PC
        ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-<<<<<<< Updated upstream
-│  PC station de commande (<PC>)                                        │
-=======
 │  PC station de commande (victus-hugo)                                        │
->>>>>>> Stashed changes
 │  - PushReader :9090 (existant) → OpenCV decode                               │
 │  - SLAM ORB-SLAM3 mono-inertial (IMU rover à 100–200 Hz via tl) → pose 6 ddl │
 │  - Depth NN (Depth Anything V2 / MiDaS) → nuage dense coloré par frame       │

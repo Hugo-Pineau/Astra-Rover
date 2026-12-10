@@ -232,7 +232,7 @@ class Bridge:
                    'moi': {'name': me.get('HostName'), 'ips': me.get('TailscaleIPs') or []},
                    'peers': peers}
             try:
-                pr = subprocess.run(['tailscale', 'ping', '--timeout', '2s', '<IP-ROVER-LOCAL>'],
+                pr = subprocess.run(['tailscale', 'ping', '--timeout', '2s', '10.194.178.52'],
                                     capture_output=True, text=True, timeout=3)
                 txt = (pr.stdout or '') + (pr.stderr or '')
                 out['ping_rover'] = txt.strip().splitlines()[-1] if txt.strip() else 'timeout'
@@ -350,11 +350,7 @@ def _auto_connect(bridge, delai=1.0):
 SANITIZE = [
     ('<title>Astra-Rover Command Deck — Maquette</title>',
      '<title>Astra-Rover Command Deck — LIVE (serveur local)</title>'),
-<<<<<<< Updated upstream
-    ('<span id="conn-state">CONNECTÉ</span> <IP-ROVER-LOCAL> · tailnet · RTT <span id="h-rtt" class="mono">23</span> ms',
-=======
     ('<span id="conn-state">CONNECTÉ</span> 10.194.178.52 · tailnet · RTT <span id="h-rtt" class="mono">23</span> ms',
->>>>>>> Stashed changes
      '<span id="conn-state" style="color:var(--danger)">DÉCONNECTÉ ⚠</span> · RTT <span id="h-rtt" class="mono">--</span> ms'),
     ('id="g-bat">7,62 V', 'id="g-bat">--'),
     ('id="g-rssi">-52 dBm', 'id="g-rssi">--'),
@@ -1043,20 +1039,12 @@ BRIDGE_JS = r"""
           });
         });
       } catch(e){}
-<<<<<<< Updated upstream
-      if (!cands.length) cands.push('http://<IP-TAILSCALE>:8081/video');
-=======
       if (!cands.length) cands.push('http://100.75.57.23:8081/video');
->>>>>>> Stashed changes
       // dernier recours : IP LAN connue du téléphone (même WiFi, Tailscale coupé) — l'app la affiche dans sa ligne de statut
       var lan = 'http://10.32.196.220:8081/video';
       if (cands.indexOf(lan) < 0) cands.push(lan);
       return cands;
-<<<<<<< Updated upstream
-    }).catch(function(){ return ['http://<IP-TAILSCALE>:8081/video', 'http://10.32.196.220:8081/video']; });
-=======
     }).catch(function(){ return ['http://100.75.57.23:8081/video', 'http://10.32.196.220:8081/video']; });
->>>>>>> Stashed changes
   }
   function startVideoPull(u, preset){
     stopVideo();

@@ -26,13 +26,8 @@ Ce PoC ne touche pas au firmware.
 
 Exemples
     # lien réel (tailnet / frp / local)
-<<<<<<< Updated upstream
-    py infra\\pc\\conn_watchdog.py --host <IP-TAILSCALE> --token "$ROVER_TOKEN"
-    py infra\\pc\\conn_watchdog.py --host <IP-ROVER-LOCAL> --cmd "status" --cmd "get bat_crit_v"
-=======
     py infra\\pc\\conn_watchdog.py --host 100.75.57.23 --token "$ROVER_TOKEN"
     py infra\\pc\\conn_watchdog.py --host 10.194.178.52 --cmd "status" --cmd "get bat_crit_v"
->>>>>>> Stashed changes
 
     # démo hors ligne contre un faux rover embarqué (pertes scriptées)
     py infra\\pc\\conn_watchdog.py --simulate
@@ -483,7 +478,7 @@ class MockRover(threading.Thread):
         if c == 'ping':
             return b'pong\n'
         if c == 'status':
-            return ('status uptime_s=42 wifi=sta ssid=RoverPC ip=<IP-ROVER-LOCAL> rssi=-45 '
+            return ('status uptime_s=42 wifi=sta ssid=RoverPC ip=10.194.178.52 rssi=-45 '
                     'bat=7.2 temp_c=31.0 tilt=0 lockout=%d ota=none vbus=0 pm=off\n'
                     % (1 if self.lockout else 0)).encode()
         if c in MOTION_CMDS and self.lockout:

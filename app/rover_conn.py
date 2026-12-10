@@ -7,11 +7,7 @@ Trois profils, même port 4242 dans tous les cas (le firmware n'écoute que là)
   local    IP du rover sur le WiFi local          ex. 192.168.43.2  (hotspot du téléphone)
   relais   IP publique du VPS qui fait tourner    ex. 51.83.x.x     (frps, voir infra/frp/)
            frps (tunnel PC -> Internet -> tél -> rover)
-<<<<<<< Updated upstream
-  tailnet  IP Tailscale du téléphone (100.x.y.z)  ex. <IP-TAILSCALE>
-=======
   tailnet  IP Tailscale du téléphone (100.x.y.z)  ex. 100.101.102.103
->>>>>>> Stashed changes
            (voir infra/tailscale/ : passerelle Termux vers le rover)
 
 Le fichier `rover_conn.json` est créé au premier enregistrement ; il ne contient
@@ -101,13 +97,9 @@ def _ip(chaine):
 
 
 def est_tailnet(host):
-<<<<<<< Updated upstream
-    """<IP-TAILSCALE>/10 = plage CGNAT utilisée par Tailscale pour ses IP de tailnet."""
-=======
     """100.64.0.0/10 = plage CGNAT utilisée par Tailscale pour ses IP de tailnet."""
->>>>>>> Stashed changes
     ip = _ip(host)
-    return bool(ip) and ip in ipaddress.ip_network('<IP-TAILSCALE>/10')
+    return bool(ip) and ip in ipaddress.ip_network('100.64.0.0/10')
 
 
 def est_local(host):

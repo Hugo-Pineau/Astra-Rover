@@ -128,8 +128,13 @@ Une sweep globale de la même garde reste possible en chantier ultérieur (liste
   - T5 mauvais token → `err auth`, pas de bruteforce (max-retry borné) ✅
   - T6 3 cycles perte/reco → 4 connexions, dispo mesurée ✅
   - T7 `bat_crit` actif → `move` → `err lockout` remonté ✅
+<<<<<<< Updated upstream
 - **Mode réel** : `py tests_robustesse\test_robustesse.py --host <IP-ROVER-LOCAL> --token $env:ROVER_TOKEN`
   (ou `--host <IP-TAILSCALE>` via tailnet) → R1 auth + 10 ping (RTT min/moy/max/gigue) + `status` + `stop` ;
+=======
+- **Mode réel** : `py tests_robustesse\test_robustesse.py --host 10.194.178.52 --token $env:ROVER_TOKEN`
+  (ou `--host 100.75.57.23` via tailnet) → R1 auth + 10 ping (RTT min/moy/max/gigue) + `status` + `stop` ;
+>>>>>>> Stashed changes
   R2 perte côté client → le rover accepte un nouveau client.
 
 **Résultat d'exécution (2026-12-07)** : `py -3.12 tests_robustesse\test_robustesse.py` → **7/7 PASS, exit 0**.
@@ -173,7 +178,11 @@ CC/CXX mingw + `-include cstdint` pour pioasm, `PICO_STDIO_USB=ON`).
 
 1. **Flasher** le build `build_phase1` par BOOTSEL + USB (`flash_watcher3.ps1`) — PAS fait ici (pas d'action matérielle autorisée).
 2. Sur le rover flashé : `set bat_crit_v 6.4` + `conf save` ; `settoken <PROD>` + `conf save` (procédures §3/§4).
+<<<<<<< Updated upstream
 3. Lancer les tests en mode réel : `py tests_robustesse\test_robustesse.py --host <IP-TAILSCALE>` (tailnet) puis `--host <IP-VPS>` (frp).
+=======
+3. Lancer les tests en mode réel : `py tests_robustesse\test_robustesse.py --host 100.75.57.23` (tailnet) puis `--host <IP-VPS>` (frp).
+>>>>>>> Stashed changes
 4. Point d'attention : le token par défaut côté **clients** (`infra/pc/relay_check.py` `TOKEN_DEFAUT`, `app/rover_conn.json`) pointe encore l'ancien placeholder — à aligner via `ROVER_TOKEN` au déploiement (hors périmètre 1.3, laissé tel quel pour ne rien casser).
 5. Backlog : sweep globale des gardes `cyw43_up` (fichiers listés §5), option 4G en Phase 4+ (voir `PHASE1_4G_RAPPORT.md`), puis Phase 2 (carte 2D…).
 

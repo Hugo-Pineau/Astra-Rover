@@ -115,7 +115,11 @@ def main():
                     help="avec --tls : certificat du rover pour VERIFIER la chaine "
                          "(ex. firmware_c/tools/astra-rover-cert.pem). Sans --cacert : "
                          "cert auto-signe -> verification DESACTIVEE (MITM possible), warning affiche")
+<<<<<<< Updated upstream
     ap.add_argument("--token", default=os.environ.get("ROVER_TOKEN", "ASTRA-SET-PROD-TOKEN-HERE"))
+=======
+    ap.add_argument("--token", default=os.environ.get("ROVER_TOKEN", "ASTRA-CHANGE-ME-7f3d9a2c"))
+>>>>>>> Stashed changes
     ap.add_argument("--cmd", help="commande unique à envoyer (ex. 'dist', 'move 50 0 0')")
     ap.add_argument("--video", action="store_true", help="affiche l'URL vidéo et quitte")
     ap.add_argument("--plot", choices=["imu", "bat", "odo"],

@@ -281,10 +281,17 @@ affiche « rover BLE connecté (mtu=247) — écoute 19091 ».
 ```powershell
 cd "C:\ALL\Cours\AERO 2\Rover\Documents Mistral\Astra-Rover"
 
+<<<<<<< Updated upstream
 py app\rover_ble_relay.py --phone <IP-TAILSCALE> --verbose
 #   -> [12:00:00] relais à l'écoute sur 127.0.0.1:14243 -> téléphone <IP-TAILSCALE>:19091
 #   -> [12:00:01] téléphone prêt (@ready proto=1 ble=up)
 #   -> [12:00:01] connecté à <IP-TAILSCALE>:19091 (ble=True)
+=======
+py app\rover_ble_relay.py --phone 100.75.57.23 --verbose
+#   -> [12:00:00] relais à l'écoute sur 127.0.0.1:14243 -> téléphone 100.75.57.23:19091
+#   -> [12:00:01] téléphone prêt (@ready proto=1 ble=up)
+#   -> [12:00:01] connecté à 100.75.57.23:19091 (ble=True)
+>>>>>>> Stashed changes
 #   -> [12:00:01] stop de sécurité envoyé à la (re)connexion
 #   -> profil PC à utiliser : 127.0.0.1:14243 (lien BLE NUS)
 
@@ -347,11 +354,19 @@ py -3.12 %TEMP%\astra_rover\test_rover_ble_relay.py
 
 | Étape | Commande (PC) | Attendu | Si échec |
 |---|---|---|---|
+<<<<<<< Updated upstream
 | 1. tailnet | `tailscale ping <IP-TAILSCALE>` | `pong` direct (< 40 ms) | §10 « DERP » |
 | 2. service | `adb shell "cat /proc/net/tcp \| grep 4A93"` | une ligne `0A` (LISTEN) | §10 |
 | 3. scan + GATT | `adb logcat -s BleRelay` | `rover trouvé`, `GATT connecté`, `MTU négocié : 247` | §10 « rover introuvable » |
 | 4. auth | `adb logcat -s BleRelay` | `authentifié (mtu=247) -> stop de sécurité` | §10 « err auth » |
 | 5. relais | `py app\rover_ble_relay.py --phone <IP-TAILSCALE> --verbose` | `connecté … (ble=True)` | §10 |
+=======
+| 1. tailnet | `tailscale ping 100.75.57.23` | `pong` direct (< 40 ms) | §10 « DERP » |
+| 2. service | `adb shell "cat /proc/net/tcp \| grep 4A93"` | une ligne `0A` (LISTEN) | §10 |
+| 3. scan + GATT | `adb logcat -s BleRelay` | `rover trouvé`, `GATT connecté`, `MTU négocié : 247` | §10 « rover introuvable » |
+| 4. auth | `adb logcat -s BleRelay` | `authentifié (mtu=247) -> stop de sécurité` | §10 « err auth » |
+| 5. relais | `py app\rover_ble_relay.py --phone 100.75.57.23 --verbose` | `connecté … (ble=True)` | §10 |
+>>>>>>> Stashed changes
 | 6. `ping` | `py infra\pc\relay_check.py --host 127.0.0.1 --port 14243 --pings 20` | 20/20, RTT OK | |
 | 7. `status` | `py app\client_pc.py --host 127.0.0.1 --port 14243 --cmd status` | `status uptime_s=… bat=… lockout=0 …` | |
 | 8. `move` | `… --cmd "move 20 0 0"` puis `--cmd stop` | `ok move` puis arrêt **immédiat** | |
@@ -391,7 +406,11 @@ Repères : `relay_check.py` juge `< 60 ms` bon, `< 150 ms` acceptable. Le BLE aj
 
 | Risque | Mesure |
 |---|---|
+<<<<<<< Updated upstream
 | Sniff à proximité | token jamais en clair dans les logs (`logcat` : `auth ***`) ; **changer le token par défaut** (`ASTRA-SET-PROD-TOKEN-HERE…`) dans l'UI Android |
+=======
+| Sniff à proximité | token jamais en clair dans les logs (`logcat` : `auth ***`) ; **changer le token par défaut** (`ASTRA-CHANGE-ME-…`) dans l'UI Android |
+>>>>>>> Stashed changes
 | Client BLE non autorisé | le rover n'exécute rien sans `auth` ; le pont du téléphone **exige aussi** son propre client TCP actif unique |
 | Exposition Internet du pont | **ne jamais exposer 19091 hors du tailnet** (pas de port-forward, pas de Funnel) ; ACL Tailscale limitée au PC |
 | Processus local PC | bind `127.0.0.1` ; `--token` local (5 essais) ; port 14243 exclusif |
@@ -463,7 +482,11 @@ seulement si ni câble ni BLE ne sont disponibles.
 saut est radio : `BleRelay.kt` (service `dataSync`) scanne le NUS « AstraRover »
 (service `6E400001-…`, RX `0002` write, TX `0003` notify), négocie `requestMtu(247)`,
 s'authentifie avec le token (SharedPreferences, masqué dans logcat) et sert un TCP
+<<<<<<< Updated upstream
 **19091** ; le PC lance `py app\rover_ble_relay.py --phone <IP-TAILSCALE>`, qui écoute
+=======
+**19091** ; le PC lance `py app\rover_ble_relay.py --phone 100.75.57.23`, qui écoute
+>>>>>>> Stashed changes
 `127.0.0.1:14243` et relaie. L'app PC se connecte sur `ROVER_HOST=127.0.0.1` +
 `ROVER_PORT=14243` (bannière `hello ble-relay`). La vidéo MJPEG reste sur le hotspot.
 Même politique `stop` que le câble (`stop` à chaque reconnexion/auth, jamais de rejeu
@@ -530,7 +553,11 @@ Autres retouches cohérentes (même passage que le câble, §12 de `CONNEXION_CA
 & $adb shell "cat /proc/net/tcp | grep 4A93"          # 19091 en écoute
 
 # --- PC : relais BLE
+<<<<<<< Updated upstream
 py app\rover_ble_relay.py --phone <IP-TAILSCALE> --verbose
+=======
+py app\rover_ble_relay.py --phone 100.75.57.23 --verbose
+>>>>>>> Stashed changes
 py app\rover_ble_relay.py --simulate --cmd ping --cmd status   # démo sans matériel
 
 # --- PC : client à travers le BLE

@@ -26,8 +26,13 @@ Ce PoC ne touche pas au firmware.
 
 Exemples
     # lien réel (tailnet / frp / local)
+<<<<<<< Updated upstream
     py infra\\pc\\conn_watchdog.py --host <IP-TAILSCALE> --token "$ROVER_TOKEN"
     py infra\\pc\\conn_watchdog.py --host <IP-ROVER-LOCAL> --cmd "status" --cmd "get bat_crit_v"
+=======
+    py infra\\pc\\conn_watchdog.py --host 100.75.57.23 --token "$ROVER_TOKEN"
+    py infra\\pc\\conn_watchdog.py --host 10.194.178.52 --cmd "status" --cmd "get bat_crit_v"
+>>>>>>> Stashed changes
 
     # démo hors ligne contre un faux rover embarqué (pertes scriptées)
     py infra\\pc\\conn_watchdog.py --simulate

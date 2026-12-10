@@ -9,13 +9,21 @@ temps d'établissement, latence aller-retour, gigue et pertes.
 
     py relay_check.py                          # 192.168.43.2:4242 (local)
     py relay_check.py --host 51.83.x.x         # relais VPS (frp)
+<<<<<<< Updated upstream
     py relay_check.py --host <IP-TAILSCALE>   # tailnet (téléphone)
+=======
+    py relay_check.py --host 100.101.102.103   # tailnet (téléphone)
+>>>>>>> Stashed changes
     py relay_check.py --host 51.83.x.x --pings 30 --wait
 
 Options
     --host H        adresse (défaut : ROVER_HOST, sinon invite)
     --port P        port (défaut 4242, ROVER_PORT)
+<<<<<<< Updated upstream
     --token T       token (défaut : ROVER_TOKEN, sinon ASTRA-SET-PROD-TOKEN-HERE)
+=======
+    --token T       token (défaut : ROVER_TOKEN, sinon ASTRA-CHANGE-ME-7f3d9a2c)
+>>>>>>> Stashed changes
     --pings N       nombre de ping (défaut 10)
     --timeout S     timeout de connexion/lecture (défaut 5)
     --wait S        réessaie jusqu'à S secondes (ex. 120 quand le téléphone démarre)
@@ -34,7 +42,7 @@ import time
 
 BANNIERE = 'hello'
 PORT_DEFAUT = 4242
-TOKEN_DEFAUT = 'ASTRA-SET-PROD-TOKEN-HERE'
+TOKEN_DEFAUT = 'ASTRA-CHANGE-ME-7f3d9a2c'
 
 # seuils de verdict (aller-retour PC <-> rover, relais inclus)
 SEUIL_BON_MS = 60.0

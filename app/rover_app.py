@@ -362,7 +362,10 @@ class Rover:
             vx, vy, w = int(p[1]), int(p[2]), int(p[3])
         except (ValueError, IndexError):
             return c
-        if vx != 0 and vy == 0 and w == 0:
+        if vx != 0 and abs(vy) < abs(vx):
+            # conduite dominante avant/arriere -> compensation de derive.
+            # (condition assouplie : avant c'etait vy==0 ET w==0, donc un
+            # joystick legerement desaxe ne recevait JAMAIS la correction)
             drift = DRIFT_DPS if vx > 0 else DRIFT_DPS_BACK
             om = (self.speed_pct / 100.0) * WMAX
             if om > 0:

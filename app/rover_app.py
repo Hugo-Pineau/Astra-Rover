@@ -124,6 +124,8 @@ class Rover:
         self.q = queue.Queue()
         self.buf = b''
         self.speed_pct = 25              # suivi des 'speed N' -> correction de derive
+        self.drift_dps = DRIFT_DPS       # correction live (slider dev), init depuis rover_calib.json
+        self.drift_dps_back = DRIFT_DPS_BACK
         self.s = None
         self.alive = False
         self.want_alive = True          # False apres close() : plus de reconnexion
@@ -343,11 +345,14 @@ class Rover:
         return True
 
     def _apply_drift(self, c):
-        """Correction de derive (rover_calib.json) appliquee a TOUT 'move'.
+        """Correction de derive, version runtime et centralisee.
 
-        move avant/arriere pur (vx!=0, vy==0, w==0) -> w += round(radians(DRIFT)/om*100),
-        om = (speed/100)*WMAX. DRIFT_DPS en marche avant, DRIFT_DPS_BACK en marche
-        arriere. 'speed N' met a jour self.speed_pct. Tout le reste passe tel quel.
+        Toute commande 'move' en conduite dominante avant/arriere
+        (|vx| > |vy|) recoit une composante w :
+            w += round(radians(drift_dps) / om * 100),  om = (speed/100)*WMAX
+        drift_dps / drift_dps_back sont lus en live sur self (modifiables
+        a chaud via set_drift / le slider dev), initialises depuis
+        rover_calib.json. 'speed N' met a jour self.speed_pct.
         """
         if c.startswith('speed'):
             try:
@@ -363,16 +368,19 @@ class Rover:
         except (ValueError, IndexError):
             return c
         if vx != 0 and abs(vy) < abs(vx):
-            # conduite dominante avant/arriere -> compensation de derive.
-            # (condition assouplie : avant c'etait vy==0 ET w==0, donc un
-            # joystick legerement desaxe ne recevait JAMAIS la correction)
-            drift = DRIFT_DPS if vx > 0 else DRIFT_DPS_BACK
+            drift = self.drift_dps if vx > 0 else self.drift_dps_back
             om = (self.speed_pct / 100.0) * WMAX
-            if om > 0:
+            if om > 0 and drift != 0:
                 w = w + int(round(math.radians(drift) / om * 100))
                 w = max(-100, min(100, w))
                 return 'move %d %d %d' % (vx, vy, w)
         return c
+
+    def set_drift(self, dps, back=None):
+        """Reglage LIVE de la correction (slider dev) : dps en dps (gyro)."""
+        self.drift_dps = float(dps)
+        if back is not None:
+            self.drift_dps_back = float(back)
 
     def _writer(self):
         """Thread ecrivain unique : draine la file a priorite vers le socket."""

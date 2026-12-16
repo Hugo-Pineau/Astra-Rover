@@ -550,6 +550,33 @@ def make_handler(bridge, html_path):
                     self._text(bridge.status(), ctype='application/json; charset=utf-8')
                 elif p == '/api/ping':
                     self._json({'rtt': bridge.ping_rtt()})
+                elif p == '/api/drift':
+                    # reglage LIVE de la correction de derive (slider dev) :
+                    # ?dps=N -> applique sur le Rover courant + persiste dans rover_calib.json
+                    dps = q.get('dps', [None])[0]
+                    with bridge._lock:
+                        r = bridge.r
+                    if dps is not None and r is not None:
+                        try:
+                            r.set_drift(float(dps))
+                        except (ValueError, TypeError):
+                            pass
+                        try:
+                            path = os.path.join(ICI, 'rover_calib.json')
+                            d = {}
+                            if os.path.exists(path):
+                                try:
+                                    with open(path) as f:
+                                        d = json.load(f)
+                                except Exception:
+                                    d = {}
+                            d['drift_dps'] = float(dps)
+                            with open(path, 'w') as f:
+                                json.dump(d, f, ensure_ascii=False, indent=1)
+                        except Exception:
+                            pass
+                    cur = getattr(r, 'drift_dps', None) if r is not None else None
+                    self._json({'drift_dps': cur})
                 elif p == '/api/tailscale':
                     self._text(bridge.tailscale(), ctype='application/json; charset=utf-8')
                 elif p == '/api/send':
@@ -756,6 +783,7 @@ BRIDGE_JS = r"""
       cmd: function(c, t){ return fetch('/api/cmd?cmd=' + encodeURIComponent(c) + '&t=' + (t || 2)).then(function(r){ return r.text(); }); },
       status: function(){ return fetch('/api/status').then(function(r){ return r.text(); }); },
       ping: function(){ return fetch('/api/ping').then(j).then(function(o){ return o.rtt; }); },
+      drift: function(v){ return fetch('/api/drift?dps=' + encodeURIComponent(v)).then(j); },
       tailscale: function(){ return fetch('/api/tailscale').then(j); },
       connect: function(h, po, tk){ return fetch('/api/connect?host=' + encodeURIComponent(h) + '&port=' + (po || 4242) + (tk ? '&token=' + encodeURIComponent(tk) : '')).then(j); },
       disconnect: function(){ return fetch('/api/disconnect').then(j); },
@@ -817,6 +845,16 @@ BRIDGE_JS = r"""
   // SSE : télémétrie live (mode serveur)
   if (!isPy && window.EventSource){
     try { var es = new EventSource('/api/events'); es.onmessage = function(ev){ astra.onLine(ev.data); }; } catch(e){}
+  }
+
+  // ---- slider de correction de derive (onglet dev, reglage LIVE) ----
+  var ds = document.getElementById('drift-slider');
+  if (ds){
+    ds.addEventListener('input', function(){
+      var v = parseFloat(ds.value);
+      var lbl = document.getElementById('drift-val'); if (lbl) lbl.textContent = v.toFixed(1);
+      api.drift(v).then(function(o){ if (o && o.drift_dps !== null && o.drift_dps !== undefined) log('drift_dps = ' + o.drift_dps, 'c-ok'); }).catch(function(){});
+    });
   }
 
   // ---- STOP réel ----

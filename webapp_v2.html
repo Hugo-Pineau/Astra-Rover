@@ -371,6 +371,14 @@
         <div id="dev-log" class="mono" style="font-size:12px;line-height:1.6;color:var(--dim);margin-top:8px;max-height:200px;overflow:auto"></div>
       </div>
       <div class="panel">
+        <h3>🎯 Correction dérive (live)</h3>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
+          <input type="range" id="drift-slider" min="-30" max="30" step="0.5" value="8.5" style="flex:1">
+          <span class="mono" id="drift-val">8.5</span><span style="color:var(--dim);font-size:11px">dps</span>
+        </div>
+        <div style="color:var(--dim);font-size:11px;margin-top:4px">Ajoutée en w à tout 'move' avant/arrière. 0 = off. Persiste dans rover_calib.json.</div>
+      </div>
+      <div class="panel">
         <h3>🧪 Simulations de panne</h3>
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px">
           <button class="btn warn" onclick="simOffline()">📵 Simuler perte de lien 5 s</button>

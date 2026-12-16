@@ -41,7 +41,7 @@ HTML_PATH = os.path.join(ROOT, 'webapp_v2.html')
 DEFAULT_PORT = int(os.environ.get('ROVER_WEBUI_PORT', 8765))
 
 sys.path.insert(0, ICI)
-from rover_app import Rover, PushReader, PORT, DRIFT_DPS, DRIFT_DPS_BACK, WMAX  # noqa: E402
+from rover_app import Rover, PushReader, PORT  # noqa: E402
 import rover_conn  # noqa: E402
 
 
@@ -142,47 +142,15 @@ class Bridge:
     def send(self, cmd):
         """Commande brute. False si non connecte - aucune commande fantome.
 
-        Applique la correction de derive de rover_calib.json aux 'move'
-        (comme rover_app.send_move cote Tk) : la page web conduisait avec
-        un 'move' brut -> la derive n'etait jamais corrigee depuis le
-        navigateur, meme apres relance de l'appli.
+        PAS de correction de derive ici : elle est centralisee dans
+        Rover.send (rover_app._apply_drift), donc appliquee aussi bien
+        au /api/send web qu'au /api/cmd et au Tk -> aucun chemin oublie.
         """
-        cmd = self._apply_calib(str(cmd))
         with self._lock:
             r = self.r
         if r is not None and getattr(r, 'alive', False):
             return bool(r.send(cmd))
         return False
-
-    def _apply_calib(self, cmd):
-        """Correction de derive (rover_calib.json) pour les 'move' web.
-
-        Meme formule que rover_app.send_move (Tk) :
-        move avant/arriere pur -> w += round(radians(DRIFT) / om * 100)
-        avec om = (speed/100) * WMAX. Le speed courant est suivi ici
-        (chaque 'speed N' envoye via /api/send passe par cette methode).
-        """
-        if cmd.startswith('speed'):
-            try:
-                self._speed_pct = max(0, min(100, int(cmd.split()[1])))
-            except (ValueError, IndexError):
-                pass
-            return cmd
-        if not cmd.startswith('move '):
-            return cmd
-        try:
-            parts = cmd.split()
-            vx, vy, w = int(parts[1]), int(parts[2]), int(parts[3])
-        except (ValueError, IndexError):
-            return cmd
-        if vx != 0 and vy == 0 and w == 0:
-            drift = DRIFT_DPS if vx > 0 else DRIFT_DPS_BACK
-            om = (self._speed_pct / 100.0) * WMAX
-            if om > 0:
-                w = w + int(round(math.radians(drift) / om * 100))
-                w = max(-100, min(100, w))
-                return 'move %d %d %d' % (vx, vy, w)
-        return cmd
 
     def cmd(self, cmd, timeout=2.0):
         """Envoie une commande et draine SA reponse — sans voler les autres.

@@ -1,5 +1,3 @@
-
-
 #!/usr/bin/env python3
 # rover_app.py — APPLICATION UNIQUE du rover (Pico W, TCP 4242).
 # Pages :
@@ -125,6 +123,7 @@ class Rover:
         self.token = token if token is not None else os.environ.get('ROVER_TOKEN', TOKEN_DEFAUT)
         self.q = queue.Queue()
         self.buf = b''
+        self.speed_pct = 25              # suivi des 'speed N' -> correction de derive
         self.s = None
         self.alive = False
         self.want_alive = True          # False apres close() : plus de reconnexion
@@ -327,8 +326,14 @@ class Rover:
         Ne touche pas au socket : jamais de blocage de l'UI/clavier, et le
         'stop' saute devant les 'move' en attente. Les commandes deposees
         sur un lien mort sont jetees par l'ecrivain (sauf 'stop').
+
+        CORRECTION DE DERIVE CENTRALISEE ICI : tout 'move vx 0 0' (avant ou
+        arriere pur) recoit la composante w de rover_calib.json, QUEL QUE
+        soit l'appelant (Tk, webui /api/send, /api/cmd, client_pc). Comme
+        c'est la couche la plus basse, aucune double correction n'est
+        possible. Le 'speed N' courant est suivi ici pour le calcul.
         """
-        c = str(c)
+        c = self._apply_drift(str(c))
         with self._sock_lock:
             if not self.alive or self.s is None:
                 return False
@@ -336,6 +341,35 @@ class Rover:
         prio = 0 if c.split(' ', 1)[0] == 'stop' else 1
         self._send_q.put((prio, next(self._send_seq), epoch, c, quiet))
         return True
+
+    def _apply_drift(self, c):
+        """Correction de derive (rover_calib.json) appliquee a TOUT 'move'.
+
+        move avant/arriere pur (vx!=0, vy==0, w==0) -> w += round(radians(DRIFT)/om*100),
+        om = (speed/100)*WMAX. DRIFT_DPS en marche avant, DRIFT_DPS_BACK en marche
+        arriere. 'speed N' met a jour self.speed_pct. Tout le reste passe tel quel.
+        """
+        if c.startswith('speed'):
+            try:
+                self.speed_pct = max(0, min(100, int(c.split()[1])))
+            except (ValueError, IndexError):
+                pass
+            return c
+        if not c.startswith('move '):
+            return c
+        try:
+            p = c.split()
+            vx, vy, w = int(p[1]), int(p[2]), int(p[3])
+        except (ValueError, IndexError):
+            return c
+        if vx != 0 and vy == 0 and w == 0:
+            drift = DRIFT_DPS if vx > 0 else DRIFT_DPS_BACK
+            om = (self.speed_pct / 100.0) * WMAX
+            if om > 0:
+                w = w + int(round(math.radians(drift) / om * 100))
+                w = max(-100, min(100, w))
+                return 'move %d %d %d' % (vx, vy, w)
+        return c
 
     def _writer(self):
         """Thread ecrivain unique : draine la file a priorite vers le socket."""
@@ -1432,14 +1466,7 @@ class App:
         return max(-100, min(100, vx)), max(-100, min(100, vy)), max(-100, min(100, w))
 
     def send_move(self, vx, vy, w):
-        if vx != 0 and vy == 0 and w == 0:
-            DRIFT = DRIFT_DPS if vx > 0 else DRIFT_DPS_BACK
-            if DRIFT == 0:
-                DRIFT = 0.0
-            om = (self.speed_var.get() / 100.0) * WMAX
-            if om > 0:
-                w = w + int(round(math.radians(DRIFT) / om * 100))
-                w = max(-100, min(100, w))
+        # la correction de derive est centralisee dans Rover.send (_apply_drift)
         self.send('move %d %d %d' % (vx, vy, w))
         self.dir_lbl.configure(text='dir: (%d,%d,%d)' % (vx, vy, w))
 

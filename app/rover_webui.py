@@ -22,6 +22,7 @@ API HTTP :
 """
 
 import json
+import math
 import os
 import queue
 import sys
@@ -40,7 +41,7 @@ HTML_PATH = os.path.join(ROOT, 'webapp_v2.html')
 DEFAULT_PORT = int(os.environ.get('ROVER_WEBUI_PORT', 8765))
 
 sys.path.insert(0, ICI)
-from rover_app import Rover, PushReader, PORT  # noqa: E402
+from rover_app import Rover, PushReader, PORT, DRIFT_DPS, DRIFT_DPS_BACK, WMAX  # noqa: E402
 import rover_conn  # noqa: E402
 
 
@@ -67,6 +68,9 @@ class Bridge:
         # anti-vol de reponses : pose par cmd() le temps de lire SA reponse
         # (le _pump s'abstient de drainer le flux pendant ce fenetre)
         self._cmd_busy = False
+        # speed courant vu par le pont (pour la correction de derive des 'move') :
+        # demarre a la valeur par defaut du firmware, maj a chaque 'speed N'.
+        self._speed_pct = 25
         # poignee de mains cmd()/_pump : le _pump signale ici qu'il est au
         # point sur (hors drain). cmd() attend cet event au lieu d'un sleep
         # fixe de 0.16 s -> synchro typique 0-50 ms au lieu de 160 ms par cmd.
@@ -136,12 +140,49 @@ class Bridge:
             self.r = None
 
     def send(self, cmd):
-        """Commande brute. False si non connecté — aucune commande fantôme."""
+        """Commande brute. False si non connecte - aucune commande fantome.
+
+        Applique la correction de derive de rover_calib.json aux 'move'
+        (comme rover_app.send_move cote Tk) : la page web conduisait avec
+        un 'move' brut -> la derive n'etait jamais corrigee depuis le
+        navigateur, meme apres relance de l'appli.
+        """
+        cmd = self._apply_calib(str(cmd))
         with self._lock:
             r = self.r
         if r is not None and getattr(r, 'alive', False):
-            return bool(r.send(str(cmd)))
+            return bool(r.send(cmd))
         return False
+
+    def _apply_calib(self, cmd):
+        """Correction de derive (rover_calib.json) pour les 'move' web.
+
+        Meme formule que rover_app.send_move (Tk) :
+        move avant/arriere pur -> w += round(radians(DRIFT) / om * 100)
+        avec om = (speed/100) * WMAX. Le speed courant est suivi ici
+        (chaque 'speed N' envoye via /api/send passe par cette methode).
+        """
+        if cmd.startswith('speed'):
+            try:
+                self._speed_pct = max(0, min(100, int(cmd.split()[1])))
+            except (ValueError, IndexError):
+                pass
+            return cmd
+        if not cmd.startswith('move '):
+            return cmd
+        try:
+            parts = cmd.split()
+            vx, vy, w = int(parts[1]), int(parts[2]), int(parts[3])
+        except (ValueError, IndexError):
+            return cmd
+        if vx != 0 and vy == 0 and w == 0:
+            drift = DRIFT_DPS if vx > 0 else DRIFT_DPS_BACK
+            om = (self._speed_pct / 100.0) * WMAX
+            if om > 0:
+                w = w + int(round(math.radians(drift) / om * 100))
+                w = max(-100, min(100, w))
+                return 'move %d %d %d' % (vx, vy, w)
+        return cmd
 
     def cmd(self, cmd, timeout=2.0):
         """Envoie une commande et draine SA reponse — sans voler les autres.
@@ -793,8 +834,16 @@ BRIDGE_JS = r"""
         S.roues = [+p[2], +p[3], +p[4], +p[5]];
         if (p[13] && p[13] !== '-') S.bat = parseFloat(p[13]);
         if (p[14] && p[14] !== '-') S.temp = parseFloat(p[14]);
+        return;
       }
-      if (p[0] !== 'tl') log(l, p[0] === 'err' ? 'c-err' : (p[0] === 'warn' ? 'c-warn' : 'c-info'));
+      // balayage ultrason (servo + SRF05) : alimente le radar, sans spam console
+      if (p[0] === 'pt'){
+        if (p[2] && p[2] !== 'None'){ if (!S.scanPts) S.scanPts = []; S.scanPts.push([parseFloat(p[1]), parseFloat(p[2])]); }
+        return;
+      }
+      if (p[0] === 'scan_begin'){ S.scanPts = []; return; }
+      if (p[0] === 'scan_end'){ return; }
+      log(l, p[0] === 'err' ? 'c-err' : (p[0] === 'warn' ? 'c-warn' : 'c-info'));
     }
   };
   // SSE : télémétrie live (mode serveur)
@@ -972,15 +1021,9 @@ BRIDGE_JS = r"""
   setInterval(function(){
     if (typeof S === 'undefined' || !astra.live) return;
     if (driveActive()) return;         // en mouvement : le budget cmd/s va aux move/stop
-    astra.cmd('scan', 2.5).then(function(sc){
-      if (!sc) return;
-      var pts = [];
-      sc.split('\n').forEach(function(l){
-        var p = l.split(' ');
-        if (p[0] === 'pt' && p[2] && p[2] !== 'None') pts.push([parseFloat(p[1]), parseFloat(p[2])]);
-      });
-      if (pts.length) S.scanPts = pts;
-    });
+    // scan one-shot en fire-and-forget : le rover répond "ok scan" puis streame
+    // "pt <angle> <cm>" ... "scan_end" -> reçus en SSE, traités par onLine (S.scanPts)
+    astra.send('scan');
   }, 3000);
 
   // ---- radar : 3 modes — pas de pont = démo ; pont non live = grille seule ; live = vrais points ----

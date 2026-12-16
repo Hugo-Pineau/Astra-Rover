@@ -1029,7 +1029,7 @@ BRIDGE_JS = r"""
     if (driveActive()) return;         // en mouvement : le budget cmd/s va aux move/stop
     // scan one-shot en fire-and-forget : le rover répond "ok scan" puis streame
     // "pt <angle> <cm>" ... "scan_end" -> reçus en SSE, traités par onLine (S.scanPts)
-    astra.send('scan');
+    // astra.send('scan');   // DÉSACTIVÉ : relançait un balayage servo toutes les 3 s
   }, 3000);
 
   // ---- radar : 3 modes — pas de pont = démo ; pont non live = grille seule ; live = vrais points ----

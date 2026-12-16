@@ -1023,7 +1023,7 @@ BRIDGE_JS = r"""
       var m = /([\d.]+)/.exec(d || '');
       if (m) S.dist = Math.round(parseFloat(m[1]));
     });
-  }, 1500);
+  }, 100);   // actualisation distance toutes les 0,1 s
   setInterval(function(){
     if (typeof S === 'undefined' || !astra.live) return;
     if (driveActive()) return;         // en mouvement : le budget cmd/s va aux move/stop

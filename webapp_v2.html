@@ -845,7 +845,7 @@ async function runBlocks(){
             const d = await readDist();
             if (d !== null && d < b.v){ alog('🧱 obstacle à ' + d + ' cm → stop'); astraSend('stop'); break; }
             if (d !== null && d < 7){ alog('🚨 arrêt urgence ' + d + ' cm'); astraSend('stop'); break; }
-            astraSend('move 60 0 0'); await sleep(250); astraSend('stop'); await sleep(250);
+            astraSend('move 60 0 0'); await sleep(100); astraSend('stop'); await sleep(100);
           }
           break;
         }

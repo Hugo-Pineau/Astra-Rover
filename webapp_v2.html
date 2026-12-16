@@ -221,6 +221,7 @@
       <button class="stab active" data-s="mission">🎯 Mission en cours</button>
       <button class="stab" data-s="flotte">👥 Flotte BLE (#17)</button>
       <button class="stab" data-s="gestes">✋ Gestes (#18)</button>
+      <button class="stab" data-s="blocs">🧱 Blocs (Scratch)</button>
     </div>
     <div id="sub-mission" style="flex:1;display:grid;grid-template-columns:1fr 300px;gap:12px;min-height:0">
     <div class="panel" style="display:flex;min-width:0">
@@ -311,6 +312,27 @@
         </div>
       </div>
     </div>
+    <div id="sub-blocs" style="display:none;flex:1;gap:12px;min-height:0">
+    <div class="panel" style="width:300px;display:flex;flex-direction:column;min-height:0">
+      <h3>🧱 Palette de blocs</h3>
+      <div id="palette" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;overflow:auto"></div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn primary" id="btn-run">▶ Exécuter</button>
+        <button class="btn danger" id="btn-abort">⏹ Stop mission</button>
+      </div>
+      <button class="btn" id="btn-preset" style="margin-top:6px">🏁 Parcours CDC (3 m + 2 obstacles)</button>
+      <button class="btn" id="btn-clear" style="margin-top:6px">🗑 Tout effacer</button>
+    </div>
+    <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+      <h3>📂 Programme (clique un bloc de la palette pour l'ajouter)</h3>
+      <div id="workspace" style="flex:1;overflow:auto;margin-top:8px;display:flex;flex-direction:column;gap:6px;padding:6px;background:rgba(255,255,255,.03);border-radius:8px;min-height:120px"></div>
+    </div>
+    <div class="panel" style="width:320px;display:flex;flex-direction:column;min-height:0">
+      <h3>⏱️ Journal mission</h3>
+      <div id="auto-log" class="mono" style="flex:1;overflow:auto;font-size:12px;line-height:1.6;color:var(--dim);margin-top:8px"></div>
+    </div>
+  </div>
+
   </section>
 
   <!-- ============ DATA ============ -->
@@ -439,6 +461,7 @@ function showSub(name){
   if (name === 'mission') sizeCanvas($('bigmap'));
   if (name === 'flotte') sizeCanvas($('flmap'));
   if (name === 'gestes') sizeCanvas($('gestes'));
+  $('sub-blocs').style.display = name === 'blocs' ? 'flex' : 'none';
 }
 document.querySelectorAll('.stab').forEach(b => b.onclick = () => showSub(b.dataset.s));
 /* onglet Dev/Test CACHÉ : déverrouillé par 5 clics sur le logo OU 'd' ×3 */
@@ -710,6 +733,146 @@ function pushLogText(txt, cls){
   const c = $('console'); c.prepend(d);
   while (c.children.length > 120) c.removeChild(c.lastChild);   // console bornée : pas de ralentissement après des heures
 }
+
+/* ================= blocs façon Scratch (onglet Autonome) ================= */
+const VMAX = 1.27;   // m/s a speed 100% (rover_calib.json)
+const WMAX = 6.9;    // rad/s a w=100, speed 100%
+let BLOCKS = [];
+let AUTO_RUN = false;
+const PALETTE = [
+  {t:'avancer',  label:'▶️ Avancer de', unit:'m',  def:1.0,  color:'#2563eb'},
+  {t:'reculer',  label:'◀️ Reculer de', unit:'m',  def:0.5,  color:'#2563eb'},
+  {t:'tourner',  label:'↺️ Tourner à', unit:'°', def:90,  color:'#7c3aed', dir:true},
+  {t:'attendre', label:'⏸ Attendre',         unit:'s',  def:10,   color:'#b45309'},
+  {t:'stop',     label:'⏹ Arrêter les moteurs', color:'#dc2626'},
+  {t:'scan',     label:'🔍 Scanner (servo)', color:'#0e7490'},
+  {t:'approcher',label:'🧱 Avancer jusqu’à obstacle <', unit:'cm', def:30, color:'#0e7490'},
+  {t:'dist',     label:'📏 Lire distance',   color:'#0e7490'},
+];
+function alog(m){ const c = $('auto-log'); if (!c) return; const d = document.createElement('div'); d.textContent = new Date().toLocaleTimeString('fr-FR') + '  ' + m; c.appendChild(d); c.scrollTop = c.scrollHeight; }
+function renderPalette(){
+  const p = $('palette'); if (!p) return; p.innerHTML = '';
+  PALETTE.forEach(b => {
+    const el = document.createElement('button');
+    el.className = 'blk'; el.style.borderLeft = '6px solid ' + b.color;
+    el.textContent = b.label + (b.unit ? ' …' + b.unit : '');
+    el.onclick = () => { BLOCKS.push({t:b.t, v:b.def, dir:b.dir ? 'gauche' : null}); renderWS(); };
+    p.appendChild(el);
+  });
+}
+function renderWS(){
+  const w = $('workspace'); if (!w) return; w.innerHTML = '';
+  if (!BLOCKS.length){ w.innerHTML = '<div style="color:var(--dim);font-size:12px;padding:8px">Programme vide — clique des blocs dans la palette.</div>'; return; }
+  BLOCKS.forEach((b, i) => {
+    const spec = PALETTE.find(p => p.t === b.t);
+    const el = document.createElement('div');
+    el.className = 'blk'; el.style.borderLeft = '6px solid ' + spec.color;
+    el.style.display = 'flex'; el.style.gap = '6px'; el.style.alignItems = 'center';
+    const lab = document.createElement('span'); lab.textContent = spec.label; lab.style.fontSize = '13px';
+    el.appendChild(lab);
+    if (b.t === 'tourner'){
+      const d = document.createElement('select'); d.innerHTML = '<option value="gauche">gauche</option><option value="droite">droite</option>'; d.value = b.dir || 'gauche';
+      d.onchange = () => b.dir = d.value; el.appendChild(d);
+      const inp = document.createElement('input'); inp.type = 'number'; inp.value = b.v; inp.style.width = '70px'; inp.className = 'dev-in';
+      inp.onchange = () => b.v = parseFloat(inp.value) || 0; el.appendChild(inp);
+      const u = document.createElement('span'); u.textContent = '°'; u.style.color = 'var(--dim)'; el.appendChild(u);
+    } else if (spec.unit){
+      const inp = document.createElement('input'); inp.type = 'number'; inp.step = '0.01'; inp.value = b.v; inp.style.width = '70px'; inp.className = 'dev-in';
+      inp.onchange = () => b.v = parseFloat(inp.value) || 0; el.appendChild(inp);
+      const u = document.createElement('span'); u.textContent = spec.unit; u.style.color = 'var(--dim)'; el.appendChild(u);
+    }
+    const up = document.createElement('button'); up.className = 'btn'; up.textContent = '↑'; up.style.padding = '2px 8px';
+    up.onclick = () => { if (i > 0){ const t = BLOCKS[i-1]; BLOCKS[i-1] = BLOCKS[i]; BLOCKS[i] = t; renderWS(); } };
+    const dn = document.createElement('button'); dn.className = 'btn'; dn.textContent = '↓'; dn.style.padding = '2px 8px';
+    dn.onclick = () => { if (i < BLOCKS.length-1){ const t = BLOCKS[i+1]; BLOCKS[i+1] = BLOCKS[i]; BLOCKS[i] = t; renderWS(); } };
+    const del = document.createElement('button'); del.className = 'btn danger'; del.textContent = '✕'; del.style.padding = '2px 8px';
+    del.onclick = () => { BLOCKS.splice(i, 1); renderWS(); };
+    el.appendChild(up); el.appendChild(dn); el.appendChild(del);
+    w.appendChild(el);
+  });
+}
+function astraSend(c){ if (window.astra) return astra.send(c); if (window.astraApi) return astraApi.send(c); return false; }
+function astraCmd(c, t){ if (window.astra) return astra.cmd(c, t || 2); if (window.astraApi) return astraApi.cmd(c, t || 2); return Promise.resolve(''); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function curSpeed(){ const s = $('speed'); return s ? parseInt(s.value) || 28 : 28; }
+async function readDist(){
+  const r = await astraCmd('dist', 1.5);
+  const m = /(-?[\d.]+)/.exec(r || '');
+  return m ? parseFloat(m[1]) : null;
+}
+async function moveFor(vx, w, ms){
+  astraSend('move ' + vx + ' 0 ' + (w || 0));
+  await sleep(ms);
+  astraSend('stop');
+  await sleep(120);
+}
+async function runBlocks(){
+  if (AUTO_RUN) return;
+  if (!window.astra && !window.astraApi){ alog('⚠ pont inactif — lance le serveur local'); return; }
+  AUTO_RUN = true; alog('▶ début de mission (' + BLOCKS.length + ' blocs)');
+  for (let i = 0; i < BLOCKS.length; i++){
+    if (!AUTO_RUN){ alog('⏹ mission interrompue au bloc ' + (i+1)); break; }
+    const b = BLOCKS[i]; const sp = curSpeed();
+    try {
+      switch (b.t){
+        case 'avancer': {
+          const ms = Math.max(200, b.v / (VMAX * sp / 100) * 1000);
+          alog('⏩ avance ' + b.v + ' m (~' + (ms/1000).toFixed(1) + ' s)');
+          await moveFor(100, 0, ms); break;
+        }
+        case 'reculer': {
+          const ms = Math.max(200, b.v / (VMAX * sp / 100) * 1000);
+          alog('⏪ recule ' + b.v + ' m'); await moveFor(-100, 0, ms); break;
+        }
+        case 'tourner': {
+          const w = (b.dir === 'droite' ? -1 : 1) * 50;
+          const rate = Math.abs(w) / 100 * WMAX * sp / 100;   // rad/s
+          const ms = Math.abs(b.v) * Math.PI / 180 / rate * 1000;
+          alog('↺ tourne ' + b.dir + ' ' + b.v + '° (~' + (ms/1000).toFixed(1) + ' s)');
+          await moveFor(0, w, ms); break;
+        }
+        case 'attendre': alog('⏸ attente ' + b.v + ' s'); await sleep(b.v * 1000); break;
+        case 'stop': alog('⏹ stop'); astraSend('stop'); await sleep(150); break;
+        case 'scan': {
+          alog('🔍 scan…');
+          const p = astraCmd('scan', 30);
+          await p; alog('🔍 scan terminé'); break;
+        }
+        case 'dist': { const d = await readDist(); alog('📏 dist = ' + (d === null ? 'indisponible (firmware?)' : d + ' cm')); break; }
+        case 'approcher': {
+          alog('🧭 approche jusqu’à < ' + b.v + ' cm…');
+          for (let k = 0; k < 200 && AUTO_RUN; k++){
+            const d = await readDist();
+            if (d !== null && d < b.v){ alog('🧱 obstacle à ' + d + ' cm → stop'); astraSend('stop'); break; }
+            if (d !== null && d < 7){ alog('🚨 arrêt urgence ' + d + ' cm'); astraSend('stop'); break; }
+            astraSend('move 60 0 0'); await sleep(250); astraSend('stop'); await sleep(250);
+          }
+          break;
+        }
+      }
+    } catch(e){ alog('⚠ bloc ' + b.t + ' : ' + e); }
+  }
+  astraSend('stop');
+  AUTO_RUN = false; alog('✅ fin de mission');
+}
+function presetCDC(){
+  BLOCKS = [
+    {t:'avancer', v:3.00}, {t:'stop'}, {t:'attendre', v:10},
+    {t:'tourner', v:90, dir:'gauche'},
+    {t:'scan'},
+    {t:'approcher', v:30},
+    {t:'tourner', v:180, dir:'gauche'},
+    {t:'approcher', v:10},
+    {t:'attendre', v:5}, {t:'stop'},
+  ];
+  renderWS(); alog('🏁 parcours CDC chargé (3 m, 10 s, 90°, scan, 30 cm, 180°, 10 cm, 5 s)');
+}
+const _rp = renderPalette; renderPalette = function(){ _rp(); };
+window.addEventListener('DOMContentLoaded', () => { renderPalette(); renderWS(); });
+const _br = $('btn-run'); if (_br) _br.onclick = runBlocks;
+const _ba = $('btn-abort'); if (_ba) _ba.onclick = () => { AUTO_RUN = false; astraSend('stop'); alog('⏹ stop demandé'); };
+const _bp = $('btn-preset'); if (_bp) _bp.onclick = presetCDC;
+const _bc = $('btn-clear'); if (_bc) _bc.onclick = () => { BLOCKS = []; renderWS(); };
 
 /* ================= boucles ================= */
 setInterval(() => { // tick lent : données

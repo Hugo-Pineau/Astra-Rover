@@ -745,7 +745,6 @@ const PALETTE = [
   {t:'tourner',  label:'↺️ Tourner à', unit:'°', def:90,  color:'#7c3aed', dir:true},
   {t:'attendre', label:'⏸ Attendre',         unit:'s',  def:10,   color:'#b45309'},
   {t:'stop',     label:'⏹ Arrêter les moteurs', color:'#dc2626'},
-  {t:'scan',     label:'🔍 Scanner (servo)', color:'#0e7490'},
   {t:'approcher',label:'🧱 Avancer jusqu’à obstacle <', unit:'cm', def:30, color:'#0e7490'},
   {t:'dist',     label:'📏 Lire distance',   color:'#0e7490'},
 ];
@@ -833,11 +832,6 @@ async function runBlocks(){
         }
         case 'attendre': alog('⏸ attente ' + b.v + ' s'); await sleep(b.v * 1000); break;
         case 'stop': alog('⏹ stop'); astraSend('stop'); await sleep(150); break;
-        case 'scan': {
-          alog('🔍 scan…');
-          const p = astraCmd('scan', 30);
-          await p; alog('🔍 scan terminé'); break;
-        }
         case 'dist': { const d = await readDist(); alog('📏 dist = ' + (d === null ? 'indisponible (firmware?)' : d + ' cm')); break; }
         case 'approcher': {
           alog('🧭 approche jusqu’à < ' + b.v + ' cm…');
@@ -859,13 +853,12 @@ function presetCDC(){
   BLOCKS = [
     {t:'avancer', v:3.00}, {t:'stop'}, {t:'attendre', v:10},
     {t:'tourner', v:90, dir:'gauche'},
-    {t:'scan'},
-    {t:'approcher', v:30},
+        {t:'approcher', v:30},
     {t:'tourner', v:180, dir:'gauche'},
     {t:'approcher', v:10},
     {t:'attendre', v:5}, {t:'stop'},
   ];
-  renderWS(); alog('🏁 parcours CDC chargé (3 m, 10 s, 90°, scan, 30 cm, 180°, 10 cm, 5 s)');
+  renderWS(); alog('🏁 parcours CDC chargé (3 m, 10 s, 90°, 30 cm, 180°, 10 cm, 5 s)');
 }
 const _rp = renderPalette; renderPalette = function(){ _rp(); };
 window.addEventListener('DOMContentLoaded', () => { renderPalette(); renderWS(); });

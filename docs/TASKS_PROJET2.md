@@ -1,5 +1,23 @@
 # TÂCHES PROJET 2 — découpage pour sessions parallèles
 
+> **Mise à jour P2.1** : la chaîne de connexion PC → téléphone → rover et le contrôle de dérive
+> **ont été récupérés de la v1** (elle fonctionnait très bien) et sont désormais dans ce dépôt :
+> - `pc-app/` : `rover_app.py`, `rover_webui.py`, `rover_ble_relay.py` (relais local 127.0.0.1:14243 →
+>   téléphone Tailscale:19091), `rover_conn.py`/`rover_conn.json`, `rover_calib.json` (dérive),
+>   `client_pc.py`, `client_ble.py`, et l'UI `webapp_v2.html` (cockpit **strictement inchangé**,
+>   couleurs rappelant subtilement Mistral ; blocs mission désormais **odométrie encodeurs via
+>   diamètre de roue** + **télémétrie concurrente** aux déplacements).
+> - `android/` : service BLE du téléphone (`BleRelay.kt`, TCP 19091 → GATT NUS, MTU 247).
+> - `firmware/` : `firmware_ble_native` (BLE NUS « AstraRover »).
+> - Protocole réel de cette chaîne : **lignes texte** (`move`, `dist`, `odo`, `tl …`) — voir
+>   `docs/CONNEXION_BLE.md`. Le `PROTOCOLE.md` JSON ci-dessous reste la cible pour les **nouveaux**
+>   modules uniquement.
+> - En cours (sous-agent) : port firmware de l'**odométrie encodeurs** (registres Yahboom 0x20+i,
+>   `dist_m = ticks × π × diamètre / ticks_par_tour`, commande `odo`) et de la **télémétrie
+>   autonome périodique `tl`** (émise pendant les déplacements, sans consommer le budget de
+>   commandes entrantes). ⚠ À valider sur le rover réel : les registres encodeurs 0x20+i peuvent
+>   lire 0 sur certaines cartes Yahboom 4CH.
+
 > Chaque tâche est **autonome** : fichiers attribués exclusifs, contrat d'interface figé dans
 > [`PROTOCOLE.md`](PROTOCOLE.md), critères de validation mesurables.
 > **Règle d'or** : une session ne modifie QUE les fichiers de sa tâche. Tout besoin de modifier
@@ -17,7 +35,7 @@
 | T5 | Déplacement via distance en mètres | `firmware/src/mission_move.*` (module dédié) | T3, T4 | 3,00 m ± 5 cm, dépassement ≤ 2 cm |
 | T6 | Distance via module ultrason + servo | `firmware/src/sonar.*`, `firmware/src/servo.*` | T1 | ± 1 cm à 10/30 cm ; balayage ±60° < 2 s ; 0 mesure fantôme / 100 |
 | T7 | Mission autonome complète (state machine) | `firmware/src/mission.*` | T2, T5, T6 | mission CDC complète < 60 s, toutes tolérances |
-| T8 | UI web poste de pilotage | `pc-app/web/**` | T2 (pour brancher le vrai flux) | **FAITE** — `index.html` (skill frontend-design), mode simulation intégré |
+| T8 | ~~UI web from-scratch~~ **Remplacée** : UI v1 récupérée (`pc-app/webapp_v2.html`), cockpit inchangé, couleurs Mistral subtiles, blocs mission odométrie + télémétrie concurrente | `pc-app/webapp_v2.html` | chaîne v1 récupérée | **FAITE** — cockpit vérifié identique à la v1, JS validé (node --check) |
 
 ## Détails par tâche
 

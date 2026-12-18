@@ -819,6 +819,38 @@ BRIDGE_JS = r"""
   var cd0 = document.getElementById('conn-dot');
   if (cd0){ cd0.style.background = 'var(--danger)'; cd0.style.boxShadow = '0 0 6px var(--danger)'; }
 
+  // ---- odometrie encodeurs (projet 2) : pose x/y/cap via le DIAMETRE DES ROUES
+  // (circonference = PI * diametre x ticks), PAS au temps. Deltas SIGNES comme
+  // rover_app.Mapper._integre_odo : |dc| rendrait les pivots invisibles au cap.
+  // Réutilise les constantes P2 de la page si presentes (M_PAR_TICK, ENTRAXE_M).
+  // Signe du cap a calibrer sur le rover reel (ODO_CAP_SIGN_JS).
+  var ODO_M_PAR_TICK_JS = (typeof M_PAR_TICK !== 'undefined') ? M_PAR_TICK : Math.PI * 0.068 / 585;
+  var ODO_ENTRAXE_JS = (typeof ENTRAXE_M !== 'undefined') ? ENTRAXE_M : 0.16;
+  var ODO_CAP_SIGN_JS = 1.0;    // -1 si le cap tourne a l'envers sur le rover reel
+  var _odoPrev = null;          // derniers ticks integres (partage tl + poll 'odo')
+  function odoPose(tk){
+    if (typeof S === 'undefined') return;
+    if (S.x === null || S.x === undefined){ S.x = 0; S.y = 0; }
+    if (S.cap === null || S.cap === undefined) S.cap = 0;
+    if (!_odoPrev){ _odoPrev = tk.slice(); return; }   // 1re lecture : baseline
+    var dc = [tk[0] - _odoPrev[0], tk[1] - _odoPrev[1], tk[2] - _odoPrev[2], tk[3] - _odoPrev[3]];
+    _odoPrev = tk.slice();
+    if (!dc[0] && !dc[1] && !dc[2] && !dc[3]) return;   // doublon ou rover immobile
+    var dG = (dc[0] + dc[1]) / 2 * ODO_M_PAR_TICK_JS;   // roues gauches (M1, M2)
+    var dD = (dc[2] + dc[3]) / 2 * ODO_M_PAR_TICK_JS;   // roues droites (M3, M4)
+    var ds = (dG + dD) / 2;
+    var dth = -ODO_CAP_SIGN_JS * (dD - dG) / ODO_ENTRAXE_JS;
+    var th0 = S.cap * Math.PI / 180, thm = th0 + dth / 2;
+    S.x += ds * Math.cos(thm);
+    S.y += ds * Math.sin(thm);
+    S.cap = (((th0 + dth) * 180 / Math.PI) % 360 + 360) % 360;
+    // trajectoire de la mini-carte (meme pas de 2 cm que rover_app.Mapper)
+    if (typeof trail !== 'undefined' && trail){
+      var last = trail[trail.length - 1];
+      if (!last || Math.hypot(S.x - last.x, S.y - last.y) > 0.02) trail.push({ x: S.x, y: S.y });
+      if (trail.length > 512) trail.shift();
+    }
+  }
   window.astra = {
     live: false, video: false, isPy: isPy,
     send: function(c){ return api.send(c).catch(function(){ return false; }); },
@@ -826,6 +858,30 @@ BRIDGE_JS = r"""
     onLine: function(l){
       if (typeof S === 'undefined') return;
       var p = String(l).split(' ');
+      // NOUVEAU format (firmware BLE natif, projet 2) : ligne autonome a 10 Hz
+      // 'tl bat=<V> dist=<cm> odo=<m> c0=<t> c1=<t> c2=<t> c3=<t> v=<m/s>'.
+      // Arrive EN PARALLELE des commandes ; routée SSE/onLine sans etre
+      // consommee par cmd() (verrou _cmd_lock cote Python). Sentinel -1 = KO.
+      if (p[0] === 'tl' && p.length > 1 && p[1].indexOf('=') >= 0){
+        var kv = {};
+        for (var i = 1; i < p.length; i++){
+          var eq = p[i].indexOf('=');
+          if (eq > 0) kv[p[i].slice(0, eq)] = p[i].slice(eq + 1);
+        }
+        var bat = parseFloat(kv.bat), dist = parseFloat(kv.dist), vv = parseFloat(kv.v);
+        if (isFinite(bat) && bat > 0) S.bat = bat;                 // bat=-1 -> KO, on garde l'ancienne
+        if (isFinite(dist) && dist >= 0) S.dist = Math.round(dist); // dist sonar (cm)
+        if (isFinite(vv)) S.v = vv;                                 // m/s calcule firmware
+        var odo = parseFloat(kv.odo);
+        if (isFinite(odo)) S.odo = odo;                             // distance odo (m)
+        var tk = [parseInt(kv.c0, 10), parseInt(kv.c1, 10), parseInt(kv.c2, 10), parseInt(kv.c3, 10)];
+        if (tk.every(function(n){ return isFinite(n); })){
+          S.roues = tk;                // ticks encodeurs cumules M1..M4
+          odoPose(tk);                 // pose x/y/cap via diametre de roue -> mini-carte
+        }
+        return;
+      }
+      // ANCIEN format (firmware TCP firmware_c_ble) : 'tl <t_us> c0..c3 imu... [vbat] [temp]'
       if (p[0] === 'tl' && p.length >= 15){
         S.roues = [+p[2], +p[3], +p[4], +p[5]];
         if (p[13] && p[13] !== '-') S.bat = parseFloat(p[13]);
@@ -919,8 +975,11 @@ BRIDGE_JS = r"""
   var DIRS = { z:[100,0,0], s:[-100,0,0], q:[0,-100,0], d:[0,100,0], a:[0,0,-100], e:[0,0,100],
                arrowup:[100,0,0], arrowdown:[-100,0,0], arrowleft:[0,-100,0], arrowright:[0,100,0] };
   var keys = {};
-  // une touche de conduite (ou le joystick) est-elle active ? -> les pollers
-  // odo/status/dist/scan se taisent en mouvement (budget 25 -> ~20 cmd/s)
+  // une touche de conduite (ou le joystick) est-elle active ? Ne sert PLUS qu'au
+  // poll 'dist' (desormais redondant avec le 'tl' autonome a 10 Hz qui porte dist) :
+  // les pollers odo/status/ping tournent AUSSI en mouvement — la telemetrie 'tl'
+  // est prefixee et routee SSE sans etre consommee par cmd(), et cmd() garde son
+  // verrou _cmd_lock cote Python contre le vol de reponses.
   function driveActive(){
     for (var k in keys){ if (keys[k] && DIRS[k]) return true; }
     try { if (typeof joyL !== 'undefined' && joyL && (Math.abs(joyL.x) > 0.08 || Math.abs(joyL.y) > 0.08)) return true; } catch(e){}
@@ -951,20 +1010,26 @@ BRIDGE_JS = r"""
   // ---- slider vitesse ----
   var sp = document.getElementById('speed');
   if (sp) sp.addEventListener('input', function(){ astra.send('speed ' + sp.value); });
-  // ---- odo / dist / scan réels (désactivés pendant un mouvement : le budget
-  //      rate-limit du firmware est réservé aux move/stop, ~20 cmd/s) ----
+  // ---- odo reel : commande 'odo' du firmware BLE natif -> 'odo c0 c1 c2 c3 dist_m'.
+  // Garde driveActive() LEVEE : la telemetrie tourne en meme temps que les
+  // deplacements ('tl' autonome + anti-vol de reponses par _cmd_lock cote Python).
+  // odoPose() integre par DELTAS de ticks : une meme valeur recue via 'tl' ET via
+  // ce poll ne double pas l'integration (delta nul).
   setInterval(function(){
     if (typeof S === 'undefined' || !astra.live) return;
-    if (driveActive()) return;
     astra.cmd('odo', 1).then(function(o){
       if (!o) return;
-      var mx = /x=(-?[\d.]+)/.exec(o), my = /y=(-?[\d.]+)/.exec(o), mt = /(?:th|cap|h)=(-?[\d.]+)/.exec(o);
-      if (mx && my){
-        var nx = parseFloat(mx[1]), ny = parseFloat(my[1]);
-        if (S._lt){ var dt = (Date.now() - S._lt) / 1000; if (dt > 0.1) S.v = Math.round(Math.hypot(nx - S._lx, ny - S._ly) / dt * 100) / 100; }
-        S._lx = nx; S._ly = ny; S._lt = Date.now();
-        S.x = nx; S.y = ny;
+      var m = /odo\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)(?:\s+(-?[\d.]+))?/.exec(o);
+      if (m){
+        var tk = [+m[1], +m[2], +m[3], +m[4]];
+        S.roues = tk;
+        if (m[5] !== undefined && isFinite(parseFloat(m[5]))) S.odo = parseFloat(m[5]);
+        odoPose(tk);                 // alimente la mini-carte (x/y/cap + trail)
+        return;
       }
+      // repli ANCIEN format ('x=.. y=.. th=..') si le firmware ne repond pas 'odo c0..'
+      var mx = /x=(-?[\d.]+)/.exec(o), my = /y=(-?[\d.]+)/.exec(o), mt = /(?:th|cap|h)=(-?[\d.]+)/.exec(o);
+      if (mx && my){ S.x = parseFloat(mx[1]); S.y = parseFloat(my[1]); }
       if (mt) S.cap = ((parseFloat(mt[1]) % 360) + 360) % 360;
     });
   }, 500);
@@ -1188,79 +1253,3 @@ BRIDGE_JS = r"""
     if (window.astra) astra.video = false;
   }
   var PRESETS = { sd: 'w=320&h=240&q=55', hd: 'w=640&h=480&q=75', full: 'w=1280&h=720&q=80',
-                 relayhd: 'w=640&h=480&q=70&fps=12', relaysd: 'w=480&h=270&q=60&fps=8' };   // relais DERP : qualité/fps réduits = moins de freeze
-  // adresses candidates du téléphone : CurAddr (direct, low-latence) d'abord, puis IPs Tailscale, IPv6 entre crochets
-  function phoneCandidates(){
-    return api.tailscale().then(function(t){
-      var cands = [];
-      try {
-        (t.peers || []).forEach(function(p){
-          if (!p.online) return;
-          var hosts = [];
-          if (p.curaddr) hosts.push(p.curaddr);
-          (p.ips || []).forEach(function(ip){ hosts.push(ip); });
-          hosts.forEach(function(h){
-            if (!h) return;
-            var hh = (h.indexOf(':') >= 0 && h.charAt(0) !== '[') ? '[' + h + ']' : h;
-            var u = 'http://' + hh + ':8081/video';
-            if (cands.indexOf(u) < 0) cands.push(u);
-          });
-        });
-      } catch(e){}
-      if (!cands.length) cands.push('http://100.75.57.23:8081/video');
-      // dernier recours : IP LAN connue du téléphone (même WiFi, Tailscale coupé) — l'app la affiche dans sa ligne de statut
-      var lan = 'http://10.32.196.220:8081/video';
-      if (cands.indexOf(lan) < 0) cands.push(lan);
-      return cands;
-    }).catch(function(){ return ['http://100.75.57.23:8081/video', 'http://10.32.196.220:8081/video']; });
-  }
-  function startVideoPull(u, preset){
-    stopVideo();
-    VP.userStopped = false;
-    var q = (typeof PRESETS !== 'undefined' && PRESETS[preset]) ? PRESETS[preset] : '';
-    var withQ = function(url){ return q ? url + (url.indexOf('?') >= 0 ? '&' : '?') + q : url; };
-    if (u){ doPullTry([withQ(u)], 0); return; }
-    phoneCandidates().then(function(cands){ doPullTry(cands.map(withQ), 0); });
-  }
-  function doPullTry(cands, i){
-    if (typeof VP === 'undefined' || VP.userStopped) return;
-    if (!cands || i >= cands.length){ stopVideo(); log('PULL impossible sur toutes les adresses essayées', 'c-err'); return; }
-    doPull(cands[i], cands, i);
-  }
-  function pullFail(e){
-    var c = VP.cands || [], i = VP.candIdx || 0;
-    stopVideo();
-    if (i + 1 < c.length){
-      log('PULL ' + (i + 1) + '/' + c.length + ' échoué (' + e.message + ') -> adresse suivante…', 'c-warn');
-      setTimeout(function(){ doPullTry(c, i + 1); }, 600);
-    } else {
-      log('PULL impossible (' + e.message + ') — app téléphone au 1er plan ?', 'c-err');
-    }
-  }
-  function doPull(u, cands, i){
-    stopVideo();   // tue l'éventuelle pompe précédente (sinon 2 flux se superposent sur la même <img>)
-    var gen = (VP.gen = (VP.gen || 0) + 1);   // génération : toute pompe d'une génération antérieure est ignorée
-    astra.video = true; VP.mode = 'pull';
-    VP.pullHost = u.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-    VP.cands = cands || [u]; VP.candIdx = i || 0; VP.lastPullUrl = u;
-    log('video PULL <- ' + u + ' (app téléphone au 1er plan)', 'c-ok');
-    VP.abort = new AbortController();
-    fetch(u, { signal: VP.abort.signal, cache: 'no-store' }).then(function(r){
-      if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
-      var reader = r.body.getReader();
-      var buf = new Uint8Array(0);
-      var SOI = [0xFF, 0xD8], EOI = [0xFF, 0xD9];
-      (function pump(){
-        reader.read().then(function(d){
-          if (VP.mode !== 'pull' || VP.gen !== gen) return;   // pompe morte (reconnexion) : on ignore
-          if (d.done) throw new Error('stream fermé par le téléphone');
-          var nb = new Uint8Array(buf.length + d.value.length);
-          nb.set(buf, 0); nb.set(d.value, buf.length); buf = nb;
-          for (;;){
-            var i = vpIdx(buf, SOI, 0);
-            if (i < 0){ buf = buf.slice(-1); break; }
-            var e = vpJpegEnd(buf, i);   // vrai EOI via walk des marqueurs (pas le 1er FFD9 venu)
-            if (e < 0){ if (i > 0) buf = buf.slice(i); break; }   // frame incomplète : attendre la suite (buffer élagué depuis le SOI)
-            var fr = buf.slice(i, e);
-            if (fr.length >= 4 && fr[fr.length - 2] === 0xFF && fr[fr.length - 1] === 0xD9) vpShow(new Blob([fr], { type: 'image/jpeg' }));
-            // sinon frame invalide -> on la saute, l'image précédente reste affichée (fallback)

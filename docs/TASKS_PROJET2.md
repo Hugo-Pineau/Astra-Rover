@@ -17,6 +17,22 @@
 >   autonome périodique `tl`** (émise pendant les déplacements, sans consommer le budget de
 >   commandes entrantes). ⚠ À valider sur le rover réel : les registres encodeurs 0x20+i peuvent
 >   lire 0 sur certaines cartes Yahboom 4CH.
+>
+> **Mise à jour P2.2 — firmware + PC terminés et poussés** (commits `d59b902` et suivant) :
+> - `firmware/src/odo.c` : odométrie encodeurs (registre `0x20+i`, `ODO_M_PAR_TICK = π×0,068/585`),
+>   commande `odo` → `odo c0 c1 c2 c3 dist_m` ; `main.c` : télémétrie autonome `tl` toutes les 100 ms
+>   (`tl bat=.. dist=.. odo=.. c0..c3=.. v=..`), non bloquante, garde-fou file TX. **Revu par un
+>   sous-agent reviewer** (verdict OK) + correctifs appliqués (faux positif « 4 zéros » au boot,
+>   snapshot c[]/dist cohérent). Build re-vérifié : UF2 VALIDE (`firmware/build/rover_fw.uf2`, local).
+> - `pc-app/rover_app.py` : parseur du nouveau format `tl` (`feed_tl_kv`), Mapper alimenté par
+>   **deltas de ticks via diamètre de roue** (`_integre_odo`, repli ancien format conservé).
+> - `pc-app/rover_webui.py` : BRIDGE_JS parse `tl` (`odoPose`), gardes `driveActive()` **levées**
+>   sur les polls odo/status/ping → télémétrie réellement concurrente aux déplacements
+>   (garde conservée sur le poll `dist`, redondant avec `tl`). Vérifié : py_compile ×2,
+>   node --check sur le BRIDGE_JS extrait, tests sous-agent 22/22 Python + 17/17 JS.
+> - **Reste uniquement du banc réel** : voir issue GitHub #8 (campagne de validation CDC §7) :
+>   registres encodeurs, calibration 585 ticks/68 mm, signes de comptage (`ODO_TICK_SIGN`/
+>   `ODO_CAP_SIGN`), charge du lien en conduite, mission complète chronométrée.
 
 > Chaque tâche est **autonome** : fichiers attribués exclusifs, contrat d'interface figé dans
 > [`PROTOCOLE.md`](PROTOCOLE.md), critères de validation mesurables.

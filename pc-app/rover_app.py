@@ -424,6 +424,16 @@ MOT_MAX = 3600.0
 VMAX = 1.45   # m/s a PWM plein (mesure live 28/11 : move 20 @ speed 20 -> ~0.058 m/s a 4 %)
 WMAX = 6.9    # rad/s a PWM plein (mesure live 28/11 : w=100 @ speed 30 -> gz ~ -118 dps a 30 %)
 
+# ---- odometrie encodeurs (firmware BLE natif, projet 2) ----
+# Exigence projet 2 : la distance parcourue est calculee via le DIAMETRE DES
+# ROUES (circonference = pi * diametre) x ticks encodeurs, PAS au temps x consigne.
+ODO_DIAMETRE_M = 0.068        # diametre de roue (m) — a calibrer sur le rover reel
+ODO_TICKS_PAR_TOUR = 585      # impulsions encodeur par tour de roue
+ODO_M_PAR_TICK = math.pi * ODO_DIAMETRE_M / ODO_TICKS_PAR_TOUR   # metres par tick
+ODO_ENTRAXE_M = 0.16          # entraxe roues G/D (m) — pour le cap
+ODO_TICK_SIGN = 1.0           # -1 si les encodeurs DECREMENTENT en avancant (a calibrer)
+ODO_CAP_SIGN = 1.0            # -1 si le cap tourne a l'envers (a calibrer, cf. _integre_odo)
+
 CALIB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rover_calib.json')
 
 
@@ -803,9 +813,27 @@ class Mapper:
         self._prev_vcmd = 0.0
         self._stall_t = 0.0
         self._was_stopped = True
+        # ---- telemetrie NOUVEAU format 'tl bat=.. dist=.. odo=.. c0=.. v=..' ----
+        self.dist_cm = None        # derniere distance sonar (cm) ; None = KO/absente
+        self.odo_m = 0.0           # distance odo firmware (moyenne |ticks| x m/tick)
+        self.ticks = None          # derniers compteurs encodeurs cumules [c0..c3]
+        self.v_ms = None           # vitesse calculee par le firmware (m/s)
+        self._odo_prev = None      # compteurs precedents (integration par deltas)
+        self.odo_ok = False        # True des que des deltas encodeurs ont ete integres
 
     def feed_line(self, l, speed_pct=None):
-        """Parse une ligne 'tl ...' et integre la pose. Retourne True si ok."""
+        """Parse une ligne 'tl ...' et integre la pose. Retourne True si ok.
+
+        Deux formats acceptes :
+        - NOUVEAU (firmware BLE natif, projet 2) : 'tl bat=<V> dist=<cm> odo=<m>
+          c0=<t> c1=<t> c2=<t> c3=<t> v=<m/s>' -> odometrie ENCODEURS via le
+          diametre de roue (feed_tl_kv) ;
+        - ANCIEN (firmware TCP firmware_c_ble) : 'tl <t_us> c0..c3 ax..gz [seq]
+          [vbat] [temp]' -> integration temps x consigne (feed), conservee en
+          REPLI tant qu'il n'y a pas de donnees odo encodeurs.
+        """
+        if self.feed_tl_kv(l):
+            return True
         p = l.split()
         if len(p) < 12 or p[0] != 'tl':
             return False
@@ -820,6 +848,78 @@ class Mapper:
             return False
         self.feed(t_us, c, imu, speed_pct, seq=seq, vbat=vbat, temp=temp)
         return True
+
+    def feed_tl_kv(self, l):
+        """Parse le NOUVEAU format 'tl bat=.. dist=.. odo=.. c0=.. c1=.. c2=.. c3=.. v=..'
+        (firmware BLE natif, ligne autonome a 10 Hz, prefixee 'tl ') : met a jour
+        l'etat (bat, dist sonar, ticks, dist odo, vitesse) et integre la pose par
+        ODOMETRIE ENCODEURS. Retourne False si la ligne n'est pas de ce format
+        (l'ancien parseur prend alors le relais)."""
+        p = l.split()
+        if len(p) < 2 or p[0] != 'tl' or '=' not in p[1]:
+            return False
+        kv = {}
+        for tok in p[1:]:
+            k, _, val = tok.partition('=')
+            if k:
+                kv[k] = val
+        try:
+            bat = float(kv.get('bat', '-1'))
+            dist = float(kv.get('dist', '-1'))
+            odo = float(kv.get('odo', '0'))
+            ticks = [int(kv.get('c%d' % i, '0')) for i in range(4)]
+            v = float(kv.get('v', '0'))
+        except ValueError:
+            return False
+        # sentinelle -1 = capteur KO (convention firmware) -> None cote PC
+        self.vbat = bat if bat > 0 else None
+        self.dist_cm = dist if dist >= 0 else None
+        self.odo_m = odo
+        self.v_ms = v
+        self.ticks = ticks
+        self._integre_odo(ticks)
+        return True
+
+    def _integre_odo(self, ticks):
+        """Integre x/y/cap a partir des DELTAS de compteurs encodeurs (roues).
+
+        CHOIX DOCUMENTE — deltas SIGNES dc_i = ticks_i - prev_i (pas |dc_i| comme
+        dans la formule litterale de la spec) : avec des valeurs absolues, un
+        pivot sur place donnerait dG = dD (cap invisible -> les pivots asservis,
+        qui bouclent sur mapper.th_gyro, ne termineraient JAMAIS) et une marche
+        arriere deplacerait la pose vers l'AVANT. En signe, avec le diametre de
+        roue : dG/dD = parcours roues gauches (M1,M2) / droites (M3,M4),
+        avance ds = (dG + dD) / 2 le long du cap, cap += (dD - dG) / entraxe.
+        Le signe global est calibre par ODO_TICK_SIGN / ODO_CAP_SIGN (sens de
+        comptage des encodeurs a verifier sur le rover reel) ; ODO_CAP_SIGN est
+        aligne par defaut sur la convention th de l'appli (w > 0 -> th diminue,
+        cf. feed() et pivot()).
+        Repli : tant qu'aucune donnee odo n'arrive, l'ancienne integration temps
+        x consigne (feed, ancien format 'tl') continue de s'appliquer.
+        """
+        if self._odo_prev is None:
+            self._odo_prev = list(ticks)
+            if not self.traj:
+                self.traj.append((self.x, self.y))
+            return
+        dc = [ODO_TICK_SIGN * (ticks[i] - self._odo_prev[i]) for i in range(4)]
+        self._odo_prev = list(ticks)
+        if not any(dc):
+            return                      # ligne dupliquee ou rover immobile
+        dG = (dc[0] + dc[1]) / 2.0 * ODO_M_PAR_TICK     # roues gauches (M1, M2)
+        dD = (dc[2] + dc[3]) / 2.0 * ODO_M_PAR_TICK     # roues droites (M3, M4)
+        ds = (dG + dD) / 2.0
+        dth = -ODO_CAP_SIGN * (dD - dG) / ODO_ENTRAXE_M
+        th_mid = self.th + 0.5 * dth
+        self.th += dth
+        self.th = math.atan2(math.sin(self.th), math.cos(self.th))
+        self.th_gyro = self.th          # plus d'IMU : le cap vient des encodeurs
+        self.x += ds * math.cos(th_mid)
+        self.y += ds * math.sin(th_mid)
+        self.odo_ok = True
+        self.diag['n'] += 1
+        if not self.traj or math.hypot(self.x - self.traj[-1][0], self.y - self.traj[-1][1]) > 0.02:
+            self.traj.append((self.x, self.y))
 
     def _om_cmd(self, w, speed_pct):
         if speed_pct:
@@ -942,7 +1042,10 @@ class Mapper:
             self.traj.append((self.x, self.y))
 
     def pose_line(self):
-        g = ('gyro(biais %.0f LSB)' % self.gz_bias) if (self.use_gyro and self.gz_calibrated) else 'consigne'
+        if self.odo_ok:
+            g = 'odo encodeurs'      # cap issu des encodeurs (diametre de roue)
+        else:
+            g = ('gyro(biais %.0f LSB)' % self.gz_bias) if (self.use_gyro and self.gz_calibrated) else 'consigne'
         return 'pose x=%.3f y=%.3f th=%.3f slip=%.2f cap=%s (PC)' % (self.x, self.y, self.th, self.slip, g)
 
 
@@ -1305,123 +1408,3 @@ class App:
             self.conn_lbl.configure(text='connecté - %s (%s)' % (self.profil, r.banner))
         else:
             self.conn_lbl.configure(text='connecté - %s SANS auth (%s)' % (self.profil, r.banner))
-            self.log('!! auth refusee : verifier ROVER_TOKEN et le token firmware (settoken)')
-        self._set_status(self.conn_lbl, 'ok' if r.auth_ok else 'warn')
-        self._set_led('ok')
-        self.send('speed %d' % self.speed_var.get())
-        self.send('telemetry 1')
-        self.root.after(300, self.poll_status)
-
-    def disconnect(self):
-        self._conn_gen += 1
-        self._connecting = False
-        self._connect_result = None
-        if self.r:
-            self.r.send('stop')
-            self.r.send('telemetry 0')
-            self.r.close()
-            self.r = None
-        self.conn_lbl.configure(text='déconnecté')
-        self._set_status(self.conn_lbl, 'err')
-        self._set_led('off')
-
-    def poll_status(self):
-        if self.r and self.r.alive:
-            self.send('bat')
-            self.send('status')
-        self.root.after(2500, self.poll_status)
-
-    # ================================================== onglet CONDUITE
-    def build_drive(self):
-        t = self.tab_drive
-        C = getattr(self, '_C', {})
-        _bg = C.get('bg', '#ffffff')
-        main = tk.Frame(t, bg=_bg)
-        main.pack(fill='both', expand=True, padx=14, pady=14)
-        big = THEME.FONT_BIG if HAS_UI else ('TkDefaultFont', 11, 'bold')
-
-        # ---- colonne gauche : pave directionnel ergonomique
-        c1, b1 = self._card(main, 'PILOTAGE MANUEL — ZQSD / A E (maintenir) · ESPACE = STOP')
-        c1.configure(width=380)
-        c1.pack(side='left', padx=(0, 12), fill='y')
-        if HAS_UI:
-            self.pad = WDG.DirectionPad(b1, colors=C, on_press=self.key_down, on_release=self.key_up)
-            self.pad.pack(padx=12, pady=16)
-            self.btn = getattr(self.pad, 'buttons', {})
-        else:
-            pad = ttk.Frame(b1)
-            pad.pack(padx=10, pady=10)
-            self.btn = {}
-
-            def mk(row, col, label, key):
-                b = ttk.Button(pad, text=label, width=9)
-                b.grid(row=row, column=col, padx=4, pady=4)
-                b.bind('<ButtonPress-1>', lambda e, k=key: self.key_down(k))
-                b.bind('<ButtonRelease-1>', lambda e, k=key: self.key_up(k))
-                self.btn[key] = b
-
-            mk(0, 1, 'Z\navancer', 'z')
-            mk(1, 0, 'Q\ngauche', 'q')
-            mk(1, 1, 'STOP', ' ')
-            mk(1, 2, 'D\ndroite', 'd')
-            mk(2, 1, 'S\nreculer', 's')
-            mk(0, 0, 'A\nrot G', 'a')
-            mk(0, 2, 'E\nrot D', 'e')
-            self.btn[' '].bind('<ButtonPress-1>', lambda e: self.full_stop())
-
-        ttk.Label(b1, text='Astuce : combinable en diagonale (ex. Z + D)',
-                  foreground=C.get('muted', '#888')).pack(pady=(6, 0))
-
-        # ---- colonne droite : vitesse, etat, pivots, jauges moteurs
-        right = tk.Frame(main, bg=_bg)
-        right.pack(side='left', fill='both', expand=True)
-
-        c2, b2 = self._card(right, 'VITESSE DE CROISIÈRE (15 – 40 %)')
-        c2.pack(fill='x', pady=(0, 10))
-        row_sp = ttk.Frame(b2)
-        row_sp.pack(fill='x', pady=4)
-        self.speed_var = tk.IntVar(value=25)
-        self.speed_scale = ttk.Scale(row_sp, from_=15, to=40, orient='horizontal', length=240,
-                                     command=self.on_speed)
-        self.speed_scale.set(25)
-        self.speed_scale.pack(side='left', padx=(4, 12))
-        self.speed_lbl = ttk.Label(row_sp, text='25 %', font=big, foreground=C.get('accent', '#38bdf8'))
-        self.speed_lbl.pack(side='left', padx=6)
-        ttk.Button(row_sp, text='Appliquer', style='Accent.TButton' if HAS_UI else 'TButton',
-                   command=lambda: self.send('speed %d' % self.speed_var.get())).pack(side='right', padx=6)
-
-        row_pre = ttk.Frame(b2)
-        row_pre.pack(fill='x', pady=(6, 2))
-        ttk.Label(row_pre, text='Paliers rapides :', foreground=C.get('muted', '#888')).pack(side='left', padx=4)
-        for pct in (15, 25, 35, 40):
-            def _set_pct(p=pct):
-                self.speed_scale.set(p)
-                self.on_speed(p)
-                self.send('speed %d' % p)
-
-            if HAS_UI:
-                WDG.RoundButton(row_pre, text=f'{pct} %', kind='panel', padx=10, pady=3,
-                                command=_set_pct).pack(side='left', padx=4)
-            else:
-                ttk.Button(row_pre, text=f'{pct} %', command=_set_pct).pack(side='left', padx=4)
-
-        c3, b3 = self._card(right, 'CONSIGNE ACTIVE & SÉCURITÉ')
-        c3.pack(fill='x', pady=(0, 10))
-        self.dir_lbl = ttk.Label(b3, text='dir: —', font=big)
-        self.dir_lbl.pack(side='left', padx=8, pady=4)
-
-        c4, b4 = self._card(right, 'PIVOTS ASSERVIS (GYRO)')
-        c4.pack(fill='x', pady=(0, 10))
-        for lbl_p, deg in [('⟲ -90° (Gauche)', -90), ('⟳ +90° (Droite)', 90), ('↻ 180° Demi-tour', 180)]:
-            if HAS_UI:
-                WDG.RoundButton(b4, text=lbl_p, kind='panel',
-                                command=lambda d=deg: self.pivot(d)).pack(side='left', padx=6, pady=6)
-            else:
-                ttk.Button(b4, text=lbl_p, command=lambda d=deg: self.pivot(d)).pack(side='left', padx=6, pady=6)
-
-        c5, b5 = self._card(right, 'CHARGE MOTEURS M1–M4 (PWM LIVE)')
-        c5.pack(fill='both', expand=True)
-        if HAS_UI:
-            self.mot_bars = WDG.MotorBars(b5, width=420, height=116, colors=C)
-            self.mot_bars.pack(fill='x', padx=8, pady=6)
-        else:

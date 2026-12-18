@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASTRA//ROVER P2 — Poste de pilotage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* ============================================================
+     ASTRA//ROVER P2 — direction artistique : "BLUEPRINT D'ATELIER"
+     Plan technique bleu profondeur, trait cyan, accent orange
+     sécurité, typographie d'ingénierie. Grille papier millimétré,
+     repères de calage, révélations échelonnées au chargement.
+     ============================================================ */
+  :root{
+    --blue-0:#061826; --blue-1:#0A2338; --blue-2:#0E2E4A; --blue-3:#12395C;
+    --line:rgba(140,190,220,.22); --line-strong:rgba(140,190,220,.45);
+    --ink:#DCEBF5; --dim:#7FA3BC; --faint:#4E7191;
+    --cyan:#7FD4FF; --orange:#FF7A45; --amber:#FFC857; --green:#5BE49B; --red:#FF5D5D;
+    --mono:'IBM Plex Mono',monospace; --disp:'Bricolage Grotesque',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--blue-0); color:var(--ink);
+    font-family:var(--mono); font-size:13px; overflow:hidden;
+    display:flex; flex-direction:column;
+    background-image:
+      linear-gradient(var(--line) 1px,transparent 1px),
+      linear-gradient(90deg,var(--line) 1px,transparent 1px),
+      linear-gradient(rgba(140,190,220,.07) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(140,190,220,.07) 1px,transparent 1px);
+    background-size:100px 100px,100px 100px,20px 20px,20px 20px;
+  }
+  /* révélations échelonnées au chargement */
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .rise{opacity:0;animation:rise .5s cubic-bezier(.2,.7,.3,1) forwards}
+  /* ---------- header ---------- */
+  header{display:flex;align-items:center;gap:14px;padding:10px 18px;
+    background:rgba(6,24,38,.92);border-bottom:1px solid var(--line-strong);
+    backdrop-filter:blur(4px);flex:0 0 auto}
+  .logo{font-family:var(--disp);font-weight:800;font-size:19px;letter-spacing:1px;white-space:nowrap}
+  .logo em{font-style:normal;color:var(--orange)}
+  .logo .p2{font-size:10px;vertical-align:super;color:var(--cyan);border:1px solid var(--cyan);
+    border-radius:3px;padding:1px 4px;margin-left:6px;letter-spacing:2px}
+  .tabs{display:flex;gap:2px;margin-left:10px}
+  .tab{font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;
+    padding:7px 14px;cursor:pointer;color:var(--dim);background:transparent;
+    border:1px solid transparent;border-bottom:none;position:relative;top:1px}
+  .tab:hover{color:var(--ink)}
+  .tab.active{color:var(--cyan);background:var(--blue-1);
+    border-color:var(--line-strong);border-bottom:1px solid var(--blue-1)}
+  .tab.active::before{content:'';position:absolute;left:-1px;right:-1px;top:-1px;height:2px;background:var(--orange)}
+  .spacer{flex:1}
+  .pill{display:flex;align-items:center;gap:7px;padding:5px 12px;border:1px solid var(--line-strong);
+    background:var(--blue-1);font-size:12px;white-space:nowrap}
+  .pill b{font-weight:600}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 8px var(--amber);animation:pulse 1.8s infinite}
+  .dot.ok{background:var(--green);box-shadow:0 0 8px var(--green)}
+  @keyframes pulse{50%{opacity:.3}}
+  .stop-btn{background:var(--orange);color:#200d05;font-family:var(--disp);font-weight:800;
+    border:none;padding:9px 26px;font-size:15px;letter-spacing:2px;cursor:pointer;
+    box-shadow:4px 4px 0 rgba(255,122,69,.25);transition:transform .08s,box-shadow .08s}
+  .stop-btn:hover{transform:translate(-1px,-1px);box-shadow:5px 5px 0 rgba(255,122,69,.35)}
+  .stop-btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 rgba(255,122,69,.25)}
+  /* ---------- vues ---------- */
+  main{flex:1;overflow:hidden;position:relative}
+  .view{position:absolute;inset:0;display:none;padding:14px;gap:14px;overflow:auto}
+  .view.active{display:grid}
+  .panel{background:rgba(10,35,56,.88);border:1px solid var(--line-strong);padding:12px 14px;position:relative}
+  /* repères de calage aux 4 coins */
+  .panel::before,.panel::after{content:'';position:absolute;width:9px;height:9px;pointer-events:none}
+  .panel::before{top:-1px;left:-1px;border-top:2px solid var(--cyan);border-left:2px solid var(--cyan)}
+  .panel::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--cyan);border-right:2px solid var(--cyan)}
+  .panel h3{font-family:var(--disp);font-size:11px;font-weight:700;text-transform:uppercase;
+    letter-spacing:2.5px;color:var(--cyan);margin-bottom:10px;display:flex;align-items:center;gap:8px}
+  .panel h3::after{content:'';flex:1;height:1px;background:var(--line)}
+  .mono-num{font-size:20px;font-weight:600;color:var(--ink)}
+  .unit{font-size:11px;color:var(--dim)}
+  .lbl{font-size:10px;text-transform:uppercase;letter-spacing:1.5px;color:var(--dim)}
+  canvas{display:block;background:rgba(4,16,26,.85);border:1px solid var(--line)}
+  /* ---------- cockpit ---------- */
+  #view-cockpit{grid-template-columns:230px 1fr 300px}
+  #view-cockpit.active{display:grid}
+  .gauges{display:flex;flex-direction:column;gap:10px}
+  .gauge{border:1px solid var(--line);background:rgba(14,46,74,.5);padding:9px 12px}
+  .bar{height:5px;background:rgba(4,16,26,.9);margin-top:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--cyan);transition:width .4s}
+  .bar i.warn{background:var(--amber)} .bar i.crit{background:var(--red)}
+  .center-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+  #radar{width:100%;flex:1;min-height:0}
+  .ctrl-bar{display:flex;align-items:center;gap:14px;border:1px solid var(--line-strong);
+    background:rgba(10,35,56,.88);padding:10px 14px;flex-wrap:wrap}
+  .seg{display:flex;border:1px solid var(--line-strong)}
+  .seg button{background:transparent;color:var(--dim);border:none;padding:7px 14px;cursor:pointer;
+    font-family:var(--mono);font-size:12px;letter-spacing:1px}
+  .seg button.on{background:var(--cyan);color:#06222F;font-weight:600}
+  .pad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(2,44px);gap:6px;justify-content:center}
+  .pad button{background:var(--blue-2);color:var(--ink);border:1px solid var(--line-strong);
+    font-size:18px;cursor:pointer;font-family:var(--mono)}
+  .pad button:hover{background:var(--blue-3);border-color:var(--cyan)}
+  .pad button:active{background:var(--cyan);color:#06222F}
+  .right-col{display:flex;flex-direction:column;gap:14px;min-height:0}
+  #minimap{width:100%;height:190px}
+  #console{flex:1;overflow-y:auto;font-size:12px;line-height:1.7;display:flex;flex-direction:column;min-height:120px}
+  #console div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px dashed rgba(140,190,220,.12)}
+  .c-dim{color:var(--dim)} .c-warn{color:var(--amber)} .c-err{color:var(--red)} .c-info{color:var(--cyan)} .c-ok{color:var(--green)}
+  /* ---------- mission ---------- */
+  #view-mission{grid-template-columns:280px 1fr 340px}
+  #view-mission.active{display:grid}
+  .col{display:flex;flex-direction:column;gap:14px;min-height:0;overflow:auto}
+  .btn{font-family:var(--mono);font-size:12px;letter-spacing:.5px;border:1px solid var(--line-strong);
+    background:var(--blue-2);color:var(--ink);padding:9px 12px;cursor:pointer;text-align:left;transition:all .12s}
+  .btn:hover{border-color:var(--cyan);background:var(--blue-3)}
+  .btn.primary{background:var(--cyan);color:#06222F;font-weight:600;border-color:var(--cyan)}
+  .btn.primary:hover{background:var(--ink)}
+  .btn.danger{background:transparent;color:var(--red);border-color:var(--red)}
+  .btn.danger:hover{background:var(--red);color:#2A0808}
+  .btn.cdc{border-color:var(--orange);color:var(--orange);background:transparent;font-weight:600}
+  .btn.cdc:hover{background:var(--orange);color:#200d05}
+  .block{display:flex;align-items:center;gap:10px;border:1px solid var(--line);
+    background:rgba(14,46,74,.5);padding:8px 10px;cursor:pointer;transition:all .12s}
+  .block:hover{border-color:var(--orange);transform:translateX(3px)}
+  .block .ico{font-size:16px;width:24px;text-align:center}
+  .block .nm{font-size:12px;font-weight:600}
+  .block .cmd{font-size:10px;color:var(--faint)}
+  .prog-item{display:flex;align-items:center;gap:10px;border:1px solid var(--line);
+    border-left:3px solid var(--cyan);background:rgba(14,46,74,.5);padding:8px 10px;font-size:12px}
+  .prog-item.done{border-left-color:var(--green);opacity:.55}
+  .prog-item.running{border-left-color:var(--orange);background:rgba(255,122,69,.08)}
+  .prog-item .x{margin-left:auto;cursor:pointer;color:var(--faint);padding:0 4px}
+  .prog-item .x:hover{color:var(--red)}
+  .prog-track{height:8px;background:rgba(4,16,26,.9);border:1px solid var(--line);overflow:hidden}
+  .prog-track i{display:block;height:100%;width:0;background:repeating-linear-gradient(45deg,var(--orange) 0 8px,var(--amber) 8px 16px);transition:width .5s}
+  .mrow{display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px dashed var(--line)}
+  .mrow b{color:var(--cyan);font-weight:600}
+  #journal{flex:1;overflow-y:auto;font-size:12px;line-height:1.7;min-height:100px}
+  #journal div{border-bottom:1px dashed rgba(140,190,220,.12);padding:2px 0}
+  /* ---------- télémétrie / calibration ---------- */
+  #view-data,#view-calib{grid-template-columns:1fr 1fr;align-content:start}
+  #view-data.active,#view-calib.active{display:grid}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  input[type=range]{width:100%;accent-color:var(--orange);cursor:pointer}
+  .slider-row{margin-bottom:16px}
+  .slider-row .val{float:right;color:var(--orange);font-weight:600}
+  .kb{font-size:11px;border:1px solid var(--line-strong);padding:1px 6px;color:var(--dim)}
+  /* ---------- footer ---------- */
+  footer{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:5px 18px;
+    border-top:1px solid var(--line);font-size:10px;color:var(--faint);letter-spacing:1px;
+    background:rgba(6,24,38,.92)}
+  footer .df{margin-left:auto;color:var(--faint);text-decoration:none;border-bottom:1px dotted var(--faint);
+    transition:color .2s}
+  footer .df:hover{color:var(--cyan)}
+  @media(max-width:1100px){
+    #view-cockpit,#view-mission{grid-template-columns:1fr}
+    #view-data,#view-calib{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header class="rise" style="animation-delay:.05s">
+  <div class="logo">ASTRA<em>//</em>ROVER<span class="p2">P2</span></div>
+  <nav class="tabs">
+    <button class="tab active" data-v="cockpit">Cockpit</button>
+    <button class="tab" data-v="mission">Mission autonome</button>
+    <button class="tab" data-v="data">Télémétrie</button>
+    <button class="tab" data-v="calib">Calibration</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="pill"><span class="dot" id="dot-link"></span><span>LIAISON&nbsp;<b id="link-state">SIMULATION</b></span></div>
+  <div class="pill">RTT&nbsp;<b id="h-rtt">--</b>&nbsp;ms</div>
+  <div class="pill">BAT&nbsp;<b id="h-bat">--</b>&nbsp;V</div>
+  <button class="stop-btn" id="btn-stop">■ STOP</button>
+</header>
+
+<main>
+  <!-- ================= COCKPIT ================= -->
+  <section class="view active" id="view-cockpit">
+    <div class="gauges rise" style="animation-delay:.15s">
+      <div class="panel"><h3>Batterie</h3>
+        <div class="mono-num"><span id="g-bat">7.40</span> <span class="unit">V</span></div>
+        <div class="bar"><i id="g-bat-bar" style="width:75%"></i></div>
+        <div class="lbl" style="margin-top:5px">seuils 6,8 V / 6,4 V</div>
+      </div>
+      <div class="panel"><h3>Vitesse</h3>
+        <div class="mono-num"><span id="g-vit">0.00</span> <span class="unit">m/s</span></div>
+        <div class="bar"><i id="g-vit-bar" style="width:0%"></i></div>
+      </div>
+      <div class="panel"><h3>RSSI</h3>
+        <div class="mono-num"><span id="g-rssi">-62</span> <span class="unit">dBm</span></div>
+      </div>
+      <div class="panel"><h3>Odométrie</h3>
+        <div class="mrow"><span>x</span><b id="g-x">0.000 m</b></div>
+        <div class="mrow"><span>y</span><b id="g-y">0.000 m</b></div>
+        <div class="mrow"><span>θ</span><b id="g-th">0.0°</b></div>
+      </div>
+    </div>
+
+    <div class="center-col rise" style="animation-delay:.25s">
+      <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <h3>Radar ultrason — SRF05 + servo (balayage ±60°)</h3>
+        <canvas id="radar"></canvas>
+      </div>
+      <div class="ctrl-bar">
+        <div class="seg">
+          <button class="on" id="m-manual">Manuel ZQSD</button>
+          <button id="m-auto">Autonome</button>
+        </div>
+        <div class="pad">
+          <span></span><button data-cmd="forward" title="Z">▲</button><span></span>
+          <button data-cmd="left" title="Q">◀</button>
+          <button data-cmd="back" title="S">▼</button>
+          <button data-cmd="right" title="D">▶</button>
+        </div>
+        <div style="font-size:11px;color:var(--dim)">clavier <span class="kb">Z</span><span class="kb">Q</span><span class="kb">S</span><span class="kb">D</span> · <span class="kb">Espace</span> = stop</div>
+      </div>
+    </div>
+
+    <div class="right-col rise" style="animation-delay:.35s">
+      <div class="panel"><h3>Mini-carte (odo + scan)</h3><canvas id="minimap"></canvas></div>
+      <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <h3>Console événements</h3>
+        <div id="console"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MISSION ================= -->
+  <section class="view" id="view-mission">
+    <div class="col rise" style="animation-delay:.1s">
+      <div class="panel">
+        <h3>Palette de blocs — cliquez pour ajouter</h3>
+        <div id="palette" style="display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+    </div>
+    <div class="col rise" style="animation-delay:.2s">
+      <div class="panel">
+        <h3>Programme de mission</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn primary" id="btn-run">▶ Exécuter</button>
+          <button class="btn danger" id="btn-abort">⏹ Stop mission</button>
+          <button class="btn cdc" id="btn-cdc">🏁 Parcours CDC complet</button>
+          <button class="btn" id="btn-clear">🗑 Effacer</button>
+        </div>
+        <div class="prog-track" style="margin-bottom:10px"><i id="prog-fill"></i></div>
+        <div id="program" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div class="lbl" id="prog-empty" style="margin-top:8px">Programme vide — ajoutez des blocs ou chargez le parcours CDC.</div>
+      </div>
+      <div class="panel">
+        <h3>Log de décision</h3>
+        <div class="mrow"><span>Étape courante</span><b id="d-step">—</b></div>
+        <div class="mrow"><span>Distance cible / mesurée</span><b id="d-dist">—</b></div>
+        <div class="mrow"><span>Obstacle détecté</span><b id="d-obs">—</b></div>
+        <div class="mrow"><span>Temps mission</span><b id="d-time">0.0 s</b></div>
+      </div>
+    </div>
+    <div class="col rise" style="animation-delay:.3s">
+      <div class="panel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+        <h3>Journal mission</h3>
+        <div id="journal"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= TÉLÉMÉTRIE ================= -->
+  <section class="view" id="view-data">
+    <div class="panel rise" style="animation-delay:.1s">
+      <h3>Liaison & énergie</h3>
+      <div class="grid2">
+        <div class="gauge"><div class="lbl">Batterie</div><div class="mono-num"><span id="t-bat">7.40</span> <span class="unit">V</span></div>
+          <div class="bar"><i id="t-bat-bar" style="width:75%"></i></div></div>
+        <div class="gauge"><div class="lbl">RSSI BLE</div><div class="mono-num"><span id="t-rssi">-62</span> <span class="unit">dBm</span></div></div>
+        <div class="gauge"><div class="lbl">RTT</div><div class="mono-num"><span id="t-rtt">--</span> <span class="unit">ms</span></div></div>
+        <div class="gauge"><div class="lbl">Ping ×10</div><button class="btn" id="btn-ping" style="margin-top:6px;width:100%">🏓 Lancer ping ×10</button></div>
+      </div>
+    </div>
+    <div class="panel rise" style="animation-delay:.2s">
+      <h3>Encodeurs & odométrie</h3>
+      <div class="grid2">
+        <div class="gauge"><div class="lbl">Ticks M1..M4 (AR-G, AV-G, AR-D, AV-D)</div>
+          <div class="mono-num" style="font-size:15px" id="t-ticks">0 / 0 / 0 / 0</div></div>
+        <div class="gauge"><div class="lbl">Position estimée</div>
+          <div class="mrow"><span>x / y</span><b id="t-xy">0.000 / 0.000 m</b></div>
+          <div class="mrow"><span>θ</span><b id="t-th">0.0°</b></div></div>
+      </div>
+    </div>
+    <div class="panel rise" style="animation-delay:.3s">
+      <h3>Capteurs</h3>
+      <div class="grid2">
+        <div class="gauge"><div class="lbl">Distance ultrason</div><div class="mono-num"><span id="t-sonar">--</span> <span class="unit">cm</span></div></div>
+        <div class="gauge"><div class="lbl">Angle servo</div><div class="mono-num"><span id="t-servo">0</span> <span class="unit">°</span></div></div>
+        <div class="gauge"><div class="lbl">Vitesse mesurée</div><div class="mono-num"><span id="t-vit">0.00</span> <span class="unit">m/s</span></div></div>
+        <div class="gauge"><div class="lbl">Inclinaison tilt</div><div class="mono-num"><span id="t-tilt">0.0</span> <span class="unit">°</span></div></div>
+      </div>
+    </div>
+    <div class="panel rise" style="animation-delay:.4s">
+      <h3>Commandes brutes (relais TCP :4242)</h3>
+      <div style="display:flex;gap:8px">
+        <input id="raw-cmd" placeholder="ping / status / dist / scan / stop…"
+          style="flex:1;background:var(--blue-0);border:1px solid var(--line-strong);color:var(--ink);
+          font-family:var(--mono);padding:8px 10px;font-size:12px;outline:none">
+        <button class="btn primary" id="btn-raw">Envoyer ⏎</button>
+      </div>
+      <div class="lbl" style="margin-top:8px">Mode simulation : les commandes sont journalisées, non transmises.</div>
+    </div>
+  </section>
+
+  <!-- ================= CALIBRATION ================= -->
+  <section class="view" id="view-calib">
+    <div class="panel rise" style="animation-delay:.1s">
+      <h3>Correction dérive (live)</h3>
+      <div class="slider-row"><span class="lbl">Trim gauche / droit</span><span class="val" id="v-trim">0 %</span>
+        <input type="range" id="s-trim" min="-10" max="10" step="0.5" value="0"></div>
+      <div class="slider-row"><span class="lbl">Gain PID cap</span><span class="val" id="v-kp">1.00</span>
+        <input type="range" id="s-kp" min="0" max="3" step="0.05" value="1"></div>
+      <div class="lbl">Appliqué au firmware par JSON de calibration (protocole P2).</div>
+    </div>
+    <div class="panel rise" style="animation-delay:.2s">
+      <h3>Géométrie rover</h3>
+      <div class="slider-row"><span class="lbl">Diamètre effectif roue</span><span class="val" id="v-diam">65.0 mm</span>
+        <input type="range" id="s-diam" min="50" max="90" step="0.5" value="65"></div>
+      <div class="slider-row"><span class="lbl">Ticks encodeur / tour</span><span class="val" id="v-ticks">20</span>
+        <input type="range" id="s-ticks" min="5" max="60" step="1" value="20"></div>
+      <div class="slider-row"><span class="lbl">Entraxe</span><span class="val" id="v-track">160 mm</span>
+        <input type="range" id="s-track" min="100" max="250" step="1" value="160"></div>
+    </div>
+    <div class="panel rise" style="animation-delay:.3s;grid-column:1/-1">
+      <h3>Configuration</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn primary" id="btn-apply">⬆ Appliquer au rover</button>
+        <button class="btn" id="btn-export">⬇ Exporter rover_calib.json</button>
+      </div>
+      <pre id="calib-json" style="margin-top:12px;font-size:11px;color:var(--cyan);background:rgba(4,16,26,.85);
+        border:1px solid var(--line);padding:10px;overflow:auto"></pre>
+    </div>
+  </section>
+</main>
+
+<footer class="rise" style="animation-delay:.45s">
+  <span>ASTRA//ROVER P2 — IPSA Lyon 2026/2027 · CDC rover autonome</span>
+  <span style="color:var(--amber)">● MODE SIMULATION — aucune liaison hardware active</span>
+  <a class="df" href="https://deerflow.tech" target="_blank" rel="noopener">created by Deerflow</a>
+</footer>
+
+<script>
+"use strict";
+/* ============================================================
+   état global + simulation (aucun hardware requis)
+   ============================================================ */
+const S = {
+  linked:false, rtt:null, bat:7.40, rssi:-62, vit:0, tilt:0,
+  x:0, y:0, th:0, ticks:[0,0,0,0], sonar:null, servo:0,
+  mode:"manual", program:[], running:false, runIdx:-1, t0:0,
+  trail:[], scanPts:[]
+};
+const $ = id => document.getElementById(id);
+const fmt = (v,d=2) => (v==null?"--":v.toFixed(d));
+
+/* ---------- console & journal ---------- */
+function log(msg, cls="c-dim"){
+  const c = $("console");
+  const d = document.createElement("div");
+  d.className = cls;
+  d.textContent = new Date().toLocaleTimeString("fr-FR") + "  " + msg;
+  c.prepend(d);
+  while(c.children.length > 120) c.lastChild.remove();
+}
+function jlog(msg, cls=""){
+  const j = $("journal");
+  const d = document.createElement("div");
+  if(cls) d.style.color = cls;
+  d.textContent = "[" + ((performance.now()-S.t0)/1000).toFixed(1) + "s] " + msg;
+  j.appendChild(d);
+  j.scrollTop = j.scrollHeight;
+}
+
+/* ---------- onglets ---------- */
+document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+  document.querySelectorAll(".view").forEach(x => x.classList.remove("active"));
+  t.classList.add("active");
+  $("view-" + t.dataset.v).classList.add("active");
+  resizeCanvases();
+}));
+
+/* ---------- liaison (simulée) ---------- */
+$("dot-link").addEventListener("click", toggleLink);
+function toggleLink(){
+  S.linked = !S.linked;
+  $("link-state").textContent = S.linked ? "CONNECTÉ (sim)" : "SIMULATION";
+  $("dot-link").classList.toggle("ok", S.linked);
+  log(S.linked ? "Liaison BLE établie (simulée) — NUS 6E400001, MTU 247" : "Liaison coupée", S.linked?"c-ok":"c-warn");
+}
+
+/* ---------- télémétrie simulée ---------- */
+setInterval(() => {
+  S.rtt = 60 + Math.random()*40;
+  S.rssi = -62 + Math.round(Math.random()*6-3);
+  S.bat = Math.max(6.2, S.bat - 0.0004);
+  if(S.mode === "manual" && S.vit !== 0){ /* roulement libre simulé */ }
+  S.tilt = Math.sin(performance.now()/3000)*0.8;
+  // balayage servo simulé en continu
+  S.servo = Math.round(60*Math.sin(performance.now()/1800));
+  S.sonar = 40 + 30*Math.abs(Math.sin(performance.now()/2500 + S.servo/30)) + Math.random()*2;
+  refreshHUD();
+  drawRadar(); drawMinimap();
+}, 500);
+
+function refreshHUD(){
+  $("h-rtt").textContent = fmt(S.rtt,0);
+  $("h-bat").textContent = fmt(S.bat);
+  $("g-bat").textContent = fmt(S.bat); $("t-bat").textContent = fmt(S.bat);
+  const bp = Math.max(0, Math.min(100, (S.bat-6.0)/2.0*100));
+  for(const id of ["g-bat-bar","t-bat-bar"]){
+    const b = $(id); b.style.width = bp + "%";
+    b.className = S.bat < 6.4 ? "crit" : S.bat < 6.8 ? "warn" : "";
+  }
+  $("g-vit").textContent = fmt(S.vit); $("t-vit").textContent = fmt(S.vit);
+  $("g-vit-bar").style.width = Math.min(100, Math.abs(S.vit)/1.5*100) + "%";
+  $("g-rssi").textContent = S.rssi; $("t-rssi").textContent = S.rssi;
+  $("t-rtt").textContent = fmt(S.rtt,0);
+  $("g-x").textContent = fmt(S.x,3)+" m"; $("g-y").textContent = fmt(S.y,3)+" m";
+  $("g-th").textContent = fmt(S.th,1)+"°";
+  $("t-xy").textContent = fmt(S.x,3)+" / "+fmt(S.y,3)+" m";
+  $("t-th").textContent = fmt(S.th,1)+"°";
+  $("t-ticks").textContent = S.ticks.join(" / ");
+  $("t-sonar").textContent = fmt(S.sonar,1);
+  $("t-servo").textContent = S.servo;
+  $("t-tilt").textContent = fmt(S.tilt,1);
+}
+
+/* ---------- radar ultrason ---------- */
+const radar = $("radar"), rctx = radar.getContext("2d");
+function resizeCanvases(){
+  for(const c of [radar, $("minimap")]){
+    c.width = c.clientWidth * devicePixelRatio;
+    c.height = c.clientHeight * devicePixelRatio;
+  }
+}
+window.addEventListener("resize", resizeCanvases);
+function drawRadar(){
+  const w = radar.width, h = radar.height, cx = w/2, cy = h*0.92, R = Math.min(w*0.46, h*0.85);
+  rctx.clearRect(0,0,w,h);
+  rctx.strokeStyle = "rgba(140,190,220,.25)"; rctx.lineWidth = 1*devicePixelRatio;
+  for(let r = R/4; r <= R; r += R/4){ // arcs de distance
+    rctx.beginPath(); rctx.arc(cx, cy, r, Math.PI*1.15, Math.PI*1.85); rctx.stroke();
+  }
+  for(let a = -60; a <= 60; a += 15){ // rayons tous les 15°
+    const rad = (a-90)*Math.PI/180;
+    rctx.beginPath(); rctx.moveTo(cx,cy);
+    rctx.lineTo(cx + R*Math.cos(rad), cy + R*Math.sin(rad)); rctx.stroke();
+    rctx.fillStyle = "rgba(127,163,188,.8)"; rctx.font = (10*devicePixelRatio)+"px IBM Plex Mono";
+    rctx.fillText(a+"°", cx + (R+14*devicePixelRatio)*Math.cos(rad) - 8, cy + (R+14*devicePixelRatio)*Math.sin(rad));
+  }
+  // point mesuré courant
+  if(S.sonar != null){
+    const rad = (S.servo-90)*Math.PI/180;
+    const d = Math.min(1, S.sonar/100) * R;
+    const px = cx + d*Math.cos(rad), py = cy + d*Math.sin(rad);
+    rctx.fillStyle = S.sonar < 30 ? "#FF5D5D" : S.sonar < 60 ? "#FFC857" : "#5BE49B";
+    rctx.beginPath(); rctx.arc(px, py, 5*devicePixelRatio, 0, 7); rctx.fill();
+    // balayage lumineux
+    rctx.strokeStyle = "rgba(255,122,69,.5)"; rctx.beginPath();
+    rctx.moveTo(cx,cy); rctx.lineTo(px,py); rctx.stroke();
+  }
+  rctx.fillStyle = "#7FD4FF"; rctx.font = (11*devicePixelRatio)+"px IBM Plex Mono";
+  rctx.fillText("SRF05 · servo "+S.servo+"° · "+fmt(S.sonar,1)+" cm", 10*devicePixelRatio, 18*devicePixelRatio);
+}
+
+/* ---------- mini-carte odométrie ---------- */
+const mini = $("minimap"), mctx = mini.getContext("2d");
+function drawMinimap(){
+  const w = mini.width, h = mini.height;
+  mctx.clearRect(0,0,w,h);
+  mctx.strokeStyle = "rgba(140,190,220,.15)";
+  for(let x = 0; x < w; x += 24*devicePixelRatio){ mctx.beginPath(); mctx.moveTo(x,0); mctx.lineTo(x,h); mctx.stroke(); }
+  for(let y = 0; y < h; y += 24*devicePixelRatio){ mctx.beginPath(); mctx.moveTo(0,y); mctx.lineTo(w,y); mctx.stroke(); }
+  const sc = Math.min(w,h) / 4 / devicePixelRatio; // 4 m visibles
+  const cx = w/2, cy = h/2;
+  S.trail.push([S.x, S.y]);
+  if(S.trail.length > 400) S.trail.shift();
+  mctx.strokeStyle = "#7FD4FF"; mctx.lineWidth = 1.5*devicePixelRatio; mctx.beginPath();
+  S.trail.forEach(([x,y],i) => {
+    const px = cx + x*sc*devicePixelRatio, py = cy - y*sc*devicePixelRatio;
+    i ? mctx.lineTo(px,py) : mctx.moveTo(px,py);
+  });
+  mctx.stroke();
+  // rover
+  const px = cx + S.x*sc*devicePixelRatio, py = cy - S.y*sc*devicePixelRatio;
+  mctx.save(); mctx.translate(px,py); mctx.rotate(-S.th*Math.PI/180);
+  mctx.fillStyle = "#FF7A45";
+  mctx.beginPath(); mctx.moveTo(0,-7*devicePixelRatio); mctx.lineTo(5*devicePixelRatio,5*devicePixelRatio);
+  mctx.lineTo(-5*devicePixelRatio,5*devicePixelRatio); mctx.closePath(); mctx.fill();
+  mctx.restore();
+}
+
+/* ---------- pilotage manuel ---------- */
+const KEYMAP = { z:"forward", q:"left", s:"back", d:"right", arrowup:"forward", arrowleft:"left", arrowdown:"back", arrowright:"right" };
+document.addEventListener("keydown", e => {
+  if(e.target.tagName === "INPUT") return;
+  const c = KEYMAP[e.key.toLowerCase()];
+  if(c){ e.preventDefault(); manualCmd(c); }
+  if(e.key === " "){ e.preventDefault(); estop(); }
+});
+document.querySelectorAll(".pad button").forEach(b =>
+  b.addEventListener("click", () => manualCmd(b.dataset.cmd)));
+function manualCmd(c){
+  if(S.running) return log("Mission en cours — commande manuelle refusée","c-warn");
+  const v = { forward:0.5, back:-0.5, left:0, right:0 }[c];
+  S.vit = v;
+  if(c === "left") S.th += 5;
+  if(c === "right") S.th -= 5;
+  S.x += v * 0.05 * Math.cos(S.th*Math.PI/180);
+  S.y += v * 0.05 * Math.sin(S.th*Math.PI/180);
+  log("CMD manuel → " + c + (S.linked ? " (TX BLE)" : " [sim]"), "c-info");
+}
+$("m-manual").addEventListener("click", () => setMode("manual"));
+$("m-auto").addEventListener("click", () => setMode("auto"));
+function setMode(m){
+  S.mode = m;
+  $("m-manual").classList.toggle("on", m==="manual");
+  $("m-auto").classList.toggle("on", m==="auto");
+  log("Mode " + (m==="auto" ? "AUTONOME" : "MANUEL"), "c-info");
+}
+function estop(){
+  S.vit = 0; S.running = false; S.runIdx = -1;
+  $("prog-fill").style.width = "0%";
+  log("■ ARRÊT D'URGENCE — moteurs coupés", "c-err");
+  jlog("ARRÊT D'URGENCE déclenché", "var(--red)");
+}
+$("btn-stop").addEventListener("click", estop);
+
+/* ---------- mission : blocs CDC ---------- */
+const BLOCKS = [
+  { id:"move",   ico:"📏", nm:"Avancer 3,00 m",        cmd:"MOVE_DIST {d:3.00,tol:0.05}", dur:6000,
+    run: () => { S.vit = 0.5; } },
+  { id:"hold",   ico:"⏸", nm:"Attendre 10 s",          cmd:"HOLD {t:10.0}",              dur:10000,
+    run: () => { S.vit = 0; } },
+  { id:"turn90", ico:"↰", nm:"Tourner 90° gauche",     cmd:"TURN {angle:+90,tol:5}",      dur:3000,
+    run: () => { S.vit = 0; } },
+  { id:"scan",   ico:"📡", nm:"Balayer ±60°",           cmd:"SCAN {range:60,step:5..10,confirm:3}", dur:4000,
+    run: () => { S.vit = 0; } },
+  { id:"app30",  ico:"🧱", nm:"Approcher obstacle → 30 cm", cmd:"APPROACH {stop:30,plage:[27,33],min:25}", dur:5000,
+    run: () => { S.vit = 0.3; } },
+  { id:"turn180",ico:"🔄", nm:"Demi-tour 180°",        cmd:"TURN {angle:180,tol:5,recul:true}", dur:4000,
+    run: () => { S.vit = 0; } },
+  { id:"app10",  ico:"🎯", nm:"Obstacle 2 → 10 cm (+5 s)", cmd:"APPROACH_SLOW {stop:10,plage:[8,12],urgence:7}", dur:6000,
+    run: () => { S.vit = 0.2; } },
+];
+const CDC_PRESET = ["move","hold","turn90","scan","app30","turn180","app10"];
+
+const palette = $("palette");
+BLOCKS.forEach(b => {
+  const d = document.createElement("div");
+  d.className = "block";
+  d.innerHTML = `<span class="ico">${b.ico}</span><div><div class="nm">${b.nm}</div><div class="cmd">${b.cmd}</div></div>`;
+  d.addEventListener("click", () => addBlock(b.id));
+  palette.appendChild(d);
+});
+function addBlock(id){
+  if(S.running) return;
+  S.program.push(id);
+  renderProgram();
+  log("Bloc ajouté : " + BLOCKS.find(b=>b.id===id).nm, "c-info");
+}
+$("btn-cdc").addEventListener("click", () => {
+  if(S.running) return;
+  S.program = [...CDC_PRESET];
+  renderProgram();
+  jlog("Parcours CDC chargé : 3 m → 10 s → 90° → balayage → 30 cm → 180° → 10 cm", "var(--orange)");
+  log("Preset parcours CDC (3 m + 2 obstacles) chargé", "c-ok");
+});
+$("btn-clear").addEventListener("click", () => { if(!S.running){ S.program = []; renderProgram(); } });
+function renderProgram(){
+  const p = $("program");
+  p.innerHTML = "";
+  S.program.forEach((id, i) => {
+    const b = BLOCKS.find(x => x.id === id);
+    const d = document.createElement("div");
+    d.className = "prog-item" + (i < S.runIdx ? " done" : i === S.runIdx && S.running ? " running" : "");
+    d.innerHTML = `<span class="ico">${b.ico}</span><span>${i+1}. ${b.nm}</span><span class="x">✕</span>`;
+    d.querySelector(".x").addEventListener("click", ev => {
+      ev.stopPropagation();
+      if(!S.running){ S.program.splice(i,1); renderProgram(); }
+    });
+    p.appendChild(d);
+  });
+  $("prog-empty").style.display = S.program.length ? "none" : "block";
+}
+
+$("btn-run").addEventListener("click", runMission);
+$("btn-abort").addEventListener("click", estop);
+async function runMission(){
+  if(S.running || !S.program.length) return;
+  S.running = true; S.runIdx = 0; S.t0 = performance.now();
+  setMode("auto");
+  jlog("▶ DÉPART mission — " + S.program.length + " blocs", "var(--green)");
+  for(let i = 0; i < S.program.length; i++){
+    if(!S.running) return;
+    S.runIdx = i;
+    renderProgram();
+    const b = BLOCKS.find(x => x.id === S.program[i]);
+    $("d-step").textContent = (i+1) + "/" + S.program.length + " · " + b.nm;
+    jlog("Étape " + (i+1) + " : " + b.nm + "  →  " + b.cmd, "var(--cyan)");
+    b.run();
+    const t0 = performance.now();
+    await new Promise(res => {
+      const iv = setInterval(() => {
+        if(!S.running){ clearInterval(iv); return res(); }
+        const el = (performance.now()-t0)/1000;
+        $("d-time").textContent = el.toFixed(1) + " s";
+        $("prog-fill").style.width = ((i + Math.min(1,el*1000/b.dur)) / S.program.length * 100) + "%";
+        // simulation des grandeurs pendant l'étape
+        if(b.id === "move"){
+          S.x += 0.5*0.1*Math.cos(S.th*Math.PI/180);
+          S.y += 0.5*0.1*Math.sin(S.th*Math.PI/180);
+          S.ticks = S.ticks.map(t => t + Math.round(Math.random()*4));
+          $("d-dist").textContent = fmt(Math.hypot(S.x,S.y),3) + " / 3.000 m";
+        }
+        if(b.id === "turn90") { S.th += 90/ (b.dur/100); $("d-dist").textContent = "θ " + fmt(S.th,1) + "°"; }
+        if(b.id === "turn180"){ S.th += 180/(b.dur/100); $("d-dist").textContent = "θ " + fmt(S.th,1) + "°"; }
+        if(b.id === "scan"){
+          $("d-obs").textContent = "balayage " + S.servo + "° → " + fmt(S.sonar,1) + " cm";
+        }
+        if(b.id === "app30" || b.id === "app10"){
+          const target = b.id === "app30" ? 30 : 10;
+          S.sonar = Math.max(target, S.sonar - 0.4);
+          S.x += S.vit*0.1*Math.cos(S.th*Math.PI/180);
+          S.y += S.vit*0.1*Math.sin(S.th*Math.PI/180);
+          $("d-dist").textContent = "sonar " + fmt(S.sonar,1) + " cm (cible " + target + ")";
+          if(S.sonar <= target + 2){ $("d-obs").textContent = "obstacle confirmé (3 mesures) à " + fmt(S.sonar,1) + " cm"; }
+        }
+        if(el*1000 >= b.dur){ clearInterval(iv); res(); }
+      }, 100);
+    });
+    if(!S.running) return;
+    S.vit = 0;
+    jlog("✔ Étape " + (i+1) + " terminée", "var(--green)");
+  }
+  S.running = false; S.runIdx = -1;
+  $("prog-fill").style.width = "100%";
+  $("d-step").textContent = "MISSION TERMINÉE";
+  jlog("■ FIN DE MISSION — immobile ≥ 5 s, en attente", "var(--orange)");
+  log("Mission terminée (simulation)", "c-ok");
+  renderProgram();
+}
+
+/* ---------- télémétrie : ping & brut ---------- */
+$("btn-ping").addEventListener("click", () => {
+  let n = 0;
+  const iv = setInterval(() => {
+    const rtt = 60 + Math.random()*40;
+    log("ping #" + (++n) + " → RTT " + rtt.toFixed(0) + " ms", "c-info");
+    if(n >= 10){ clearInterval(iv); log("ping ×10 terminé", "c-ok"); }
+  }, 300);
+});
+function sendRaw(){
+  const v = $("raw-cmd").value.trim();
+  if(!v) return;
+  log("TX brut → " + v + (S.linked ? "" : " [sim]"), "c-info");
+  $("raw-cmd").value = "";
+}
+$("btn-raw").addEventListener("click", sendRaw);
+$("raw-cmd").addEventListener("keydown", e => { if(e.key === "Enter") sendRaw(); });
+
+/* ---------- calibration ---------- */
+const CAL = { trim:0, kp:1, diam:65, ticks:20, track:160 };
+function bindSlider(sid, vid, key, fmtFn){
+  $(sid).addEventListener("input", e => {
+    CAL[key] = parseFloat(e.target.value);
+    $(vid).textContent = fmtFn(CAL[key]);
+    renderCalibJSON();
+    log("Calibration live : " + key + " = " + fmtFn(CAL[key]), "c-info");
+  });
+}
+bindSlider("s-trim","v-trim","trim", v => (v>0?"+":"") + v.toFixed(1) + " %");
+bindSlider("s-kp","v-kp","kp", v => v.toFixed(2));
+bindSlider("s-diam","v-diam","diam", v => v.toFixed(1) + " mm");
+bindSlider("s-ticks","v-ticks","ticks", v => v.toFixed(0));
+bindSlider("s-track","v-track","track", v => v.toFixed(0) + " mm");
+function renderCalibJSON(){
+  $("calib-json").textContent = JSON.stringify({
+    version: 2, trim_lr_pct: CAL.trim, pid_cap_kp: CAL.kp,
+    wheel_diam_mm: CAL.diam, encoder_ticks_per_rev: CAL.ticks, track_mm: CAL.track
+  }, null, 2);
+}
+renderCalibJSON();
+$("btn-apply").addEventListener("click", () =>
+  log("JSON calibration envoyé au firmware (sim) : " + JSON.stringify(CAL), "c-ok"));
+$("btn-export").addEventListener("click", () => {
+  const blob = new Blob([$("calib-json").textContent], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "rover_calib.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+/* ---------- init ---------- */
+resizeCanvases();
+renderProgram();
+refreshHUD();
+log("Poste de pilotage P2 prêt — mode simulation (aucun hardware)", "c-ok");
+log("Astuce : onglet Mission → 🏁 Parcours CDC complet → ▶ Exécuter", "c-info");
+</script>
+</body>
+</html>
